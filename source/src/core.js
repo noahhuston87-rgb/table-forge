@@ -447,6 +447,12 @@
     if (/^https:\/\/open\.spotify\.com\//.test(String(t.src || ''))) out.src = str(t.src, 300);
     return out;
   }
+  // an announcement: title, text and up to 8 pictures (uploaded pictures are shrunk by the app; links must be https)
+  function cleanAnnounce(a) {
+    let budget = 6000000;
+    const imgs = (Array.isArray(a.imgs) ? a.imgs : []).filter(u => isImg(u)).slice(0, 8).filter(u => { const n = String(u).length; if (n > 2500000 || n > budget) return false; budget -= n; return true; });
+    return { title: str(a.title, 120).trim(), text: str(a.text, 8000), imgs, from: a.from ? str(a.from, 120) : '' };
+  }
   // a homebrew document (imported from The Homebrewery or pasted). Kept per game. vis: 'gm' or 'all'.
   const MAX_BREW = 4000000;
   function cleanBrew(d) {
@@ -493,7 +499,7 @@
         if (!isGM) return deny(); const op = { type: 'meta' };
         if (req.name) op.name = str(req.name, 80);
         if (req.edition === '2014' || req.edition === '2024') op.edition = req.edition;
-        if (req.settings && typeof req.settings === 'object') op.settings = { coreBooks: req.settings.coreBooks !== false };
+        if (req.settings && typeof req.settings === 'object') { op.settings = {}; if (req.settings.coreBooks !== undefined) op.settings.coreBooks = req.settings.coreBooks !== false; if (req.settings.playerAnnounce !== undefined) op.settings.playerAnnounce = !!req.settings.playerAnnounce; }
         if (req.theme === null) op.theme = null;
         else if (req.theme && typeof req.theme === 'object') { const t = {}; for (const k of ['p', 's', 't', 'd', 'bg']) if (/^#[0-9a-f]{6}$/i.test(req.theme[k])) t[k] = req.theme[k]; if (t.p && t.bg) { if (req.theme.look && typeof req.theme.look === 'object') t.look = clone(req.theme.look); op.theme = t; } }
         out.ops.push(op); return out;
@@ -676,6 +682,14 @@
       case 'sound.play': {
         if (!isGM) return deny(); upgrade(state); const t = state.audio.tracks[req.id]; if (!t) return deny('No such sound');
         out.transient.push({ type: 'sound', track: { id: t.id, name: t.name, url: t.url, file: t.file }, volume: clamp(req.volume ?? 1, 0, 1) }); return out;
+      }
+      case 'announce': { // pictures and text pushed to everyone (or chosen players): pops up on their screens and stays in the chat
+        upgrade(state);
+        if (!isGM && !state.settings.playerAnnounce) return deny('Only the DM can send announcements in this game');
+        const a = cleanAnnounce(req.announce || {}); if (!a.title && !a.text && !a.imgs.length) return deny('Add some text or a picture first');
+        let to = null;
+        if (Array.isArray(req.to) && req.to.length) { to = [...new Set(req.to.filter(id => state.players[id]).concat([sender.id, state.gmId]))].slice(0, 60); }
+        out.ops.push({ type: 'chat', msg: chatMsg({ announce: a, to }) }); return out;
       }
       case 'attack': {
         const r = resolveAttack(state, req, sender); if (r.error) return deny(r.error);
@@ -935,5 +949,5 @@
     mod, crNum, profBonus, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
     blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
-    esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };
+    cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };
 })(typeof window !== 'undefined' ? window : globalThis);

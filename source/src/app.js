@@ -313,6 +313,7 @@
     $('#inviteBtn').classList.toggle('hidden', !isGM());
     const wb = $('#webBtn'); wb.classList.toggle('hidden', role !== 'host'); wb.textContent = '🌐 Web: ' + (S.allowWeb ? 'ON' : 'off'); wb.classList.toggle('primary', !!S.allowWeb);
     $('#backupBtn').classList.toggle('hidden', !isGM());
+    $('#announceBtn').classList.toggle('hidden', !canAnnounce());
     $$('.gmonly').forEach(b => b.classList.toggle('hidden', !isGM()));
     renderPeople();
     renderChat(full);
@@ -331,9 +332,10 @@
       if (op.type === 'music.set') applyMusic();
       if (op.type === 'meta' && op.theme !== undefined) applyTheme();
       if (op.type === 'journal.entry.upsert' && openEntryId === op.entry.id) refreshOpenEntry();
+      if (op.type === 'chat' && op.msg.announce && op.msg.from !== me.id) showAnnouncement(op.msg);
     }
     if (mapChanged) fitView(false);
-    renderAll(false);
+    renderAll(ops.some(o => o.type === 'meta' && o.settings)); // who may announce changed: redraw the chat's forward buttons
   }
   function renderPeople() {
     const box = $('#people'); box.textContent = ''; if (!S) return;
@@ -417,6 +419,7 @@
   }
   function msgEl(m) {
     if (m.combat) return combatMsgEl(m);
+    if (m.announce) return announceMsgEl(m);
     const d = el('div', { class: 'msg' + (m.private ? ' priv' : ''), style: '--c:' + playerColor(m.from) },
       el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: m.name || playerName(m.from) }));
     if (m.roll) {
@@ -433,6 +436,7 @@
       d.appendChild(el('div', { class: 'brk', text: N.rollToText(r) }));
       if (m.kind === 'dmg') d.appendChild(el('button', { class: 'small pink', style: 'margin-top:5px', text: '💥 Apply damage…', title: 'Take this damage off a creature\'s hit points (resistances worked out for you)', onclick: () => applyDamageDialog(m) }));
     } else d.appendChild(el('div', { text: m.text }));
+    if (canAnnounce() && (m.text || m.roll)) d.appendChild(el('button', { class: 'small ghost fwd', text: '📣', title: 'Forward as an announcement', onclick: () => openAnnounce({ text: m.text || ((m.label ? m.label + ': ' : '') + m.roll.total + '  (' + N.rollToText(m.roll) + ')'), from: m.name || playerName(m.from), forward: true }) }));
     return d;
   }
   function sendChat() {

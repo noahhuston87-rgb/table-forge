@@ -522,7 +522,8 @@
     const m = modal(ex ? e.title : 'New entry', true); m.classList.add('frame');
     if (!mine) { // read-only handout
       if (e.img) m.append(el('img', { src: e.img, style: 'max-width:100%;max-height:60vh;display:block;margin:0 auto 12px;border:2px solid var(--p)' }));
-      m.append(el('div', { style: 'white-space:pre-wrap;line-height:1.5', text: e.body || '' }), el('p', { class: 'dim', style: 'font-size:.8rem;margin-top:14px', text: 'Written by ' + playerName(e.ownerId) }));
+      m.append(el('div', { style: 'white-space:pre-wrap;line-height:1.5', text: e.body || '' }), el('p', { class: 'dim', style: 'font-size:.8rem;margin-top:14px', text: 'Written by ' + playerName(e.ownerId) }),
+        canAnnounce() ? el('button', { class: 'small pink', text: '📣 Forward as an announcement', onclick: () => openAnnounce({ title: e.title, text: e.body, imgs: e.img ? [e.img] : [], from: 'Journal', forward: true }) }) : null);
       return;
     }
     const title = el('input', { class: 'grow', value: e.title, placeholder: 'Title', style: 'font-size:1.1rem' });
@@ -547,7 +548,7 @@
       body,
       el('div', { class: 'row', style: 'margin-top:10px' },
         ex ? el('button', { class: 'danger', text: 'Delete', onclick: () => askConfirm('Delete "' + e.title + '"?', '', 'Delete', () => { request({ type: 'journal.entry.delete', id: ex.id }); openEntryId = null; }) }) : null,
-        el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: () => { closeModal(); openEntryId = null; } }), el('button', { class: 'primary', text: 'Save', onclick: save })));
+        el('div', { class: 'grow' }), canAnnounce() ? el('button', { class: 'pink', text: '📣 Announce', title: 'Send this to everyone\'s screen right now', onclick: () => openAnnounce({ title: title.value, text: body.value, imgs: img ? [img] : [], from: 'Journal', forward: true }) }) : null, el('button', { class: 'ghost', text: 'Cancel', onclick: () => { closeModal(); openEntryId = null; } }), el('button', { class: 'primary', text: 'Save', onclick: save })));
     setTimeout(() => (ex ? body : title).focus(), 0);
   }
   function refreshOpenEntry() { /* another person changed the entry you are reading: show the new version if you're only reading */ const ov = $('#overlay'); if (ov && !ov.querySelector('textarea')) openEntry(openEntryId); }
@@ -767,7 +768,8 @@
     const m = modal(title, true);
     const body = el('div', { class: 'brew' }); body.innerHTML = html;
     m.append(body, el('div', { class: 'row', style: 'margin-top:10px' }, el('span', { class: 'dim grow', style: 'font-size:.78rem', text: from || '' }),
-      el('button', { class: 'small', text: 'Share to chat', onclick: () => { request({ type: 'chat', text: '📖 ' + title + ': ' + body.textContent.replace(/\s+/g, ' ').slice(0, 1500) }); toast('Shared'); } })));
+      el('button', { class: 'small', text: 'Share to chat', onclick: () => { request({ type: 'chat', text: '📖 ' + title + ': ' + body.textContent.replace(/\s+/g, ' ').slice(0, 1500) }); toast('Shared'); } }),
+      canAnnounce() ? el('button', { class: 'small pink', text: '📣 Announce', onclick: () => openAnnounce({ title, text: body.innerText.slice(0, 8000), imgs: [...body.querySelectorAll('img')].map(i => i.src).filter(u => /^https:/.test(u)).slice(0, 8), from: from || '', forward: true }) }) : null));
   }
 
   // ---- your own PDF books (kept on this computer, available in every game) ----
@@ -924,7 +926,8 @@
     const d = S.homebrew[id]; if (!d) return; const p = brewParsed(d);
     const m = modal(d.title, true); m.style.width = 'min(1400px,100%)';
     const view = el('div', { class: 'brew', style: 'flex:1;min-width:0;max-height:76vh;overflow:auto' });
-    const show = s => { view.innerHTML = N.mdToHtml(s.md); view.scrollTop = 0; $$('.toc .on', m).forEach(x => x.classList.remove('on')); const b = toc.querySelector('[data-t="' + CSS.escape(s.title) + '"]'); if (b) b.classList.add('on'); };
+    let curSec = null;
+    const show = s => { curSec = s; view.innerHTML = N.mdToHtml(s.md); view.scrollTop = 0; $$('.toc .on', m).forEach(x => x.classList.remove('on')); const b = toc.querySelector('[data-t="' + CSS.escape(s.title) + '"]'); if (b) b.classList.add('on'); };
     const q = el('input', { class: 'grow', placeholder: 'Search this homebrew' });
     const toc = el('div', { class: 'toc' });
     const drawToc = () => { toc.textContent = ''; const t = q.value.trim().toLowerCase();
@@ -932,6 +935,7 @@
       if (p.monsters.length) { toc.append(el('div', { class: 'section-h', text: 'Monsters (' + p.monsters.length + ')' })); for (const mo of p.monsters) toc.append(el('div', { class: 'entry', style: 'padding:3px 6px;border:0', text: '🐉 ' + mo.name, onclick: () => previewMonster(mo) })); } };
     q.oninput = drawToc; drawToc();
     m.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, q, d.url ? el('a', { href: d.url, target: '_blank', rel: 'noopener', class: 'small', text: 'Open on the Homebrewery' }) : null,
+      canAnnounce() ? el('button', { class: 'small pink', text: '📣 Announce this page', onclick: () => { if (curSec) openAnnounce({ title: curSec.title, text: N.plain(curSec.md).replace(/\n{3,}/g, '\n\n').trim().slice(0, 8000), imgs: imgsIn(curSec.md), from: d.title, forward: true }); } }) : null,
       isGM() ? el('button', { class: 'small ghost', text: 'Download text', onclick: () => { const b = new Blob([d.text], { type: 'text/markdown' }); const a = el('a', { href: URL.createObjectURL(b), download: d.title.replace(/[^\w-]+/g, '_') + '.md' }); document.body.appendChild(a); a.click(); a.remove(); } }) : null),
       el('div', { class: 'row', style: 'align-items:flex-start;gap:12px' }, el('div', { style: 'width:280px;flex:none;max-height:76vh;overflow:auto;border-right:1px solid var(--line);padding-right:8px;font-size:.85rem' }, toc), view));
     show(p.sections.find(s => s.title === section) || p.sections[0] || { title: '', md: '' });
@@ -1202,6 +1206,97 @@
         c.nat1 ? el('span', { class: 'badge b-fum', text: 'NAT 1' }) : null),
       el('div', { class: 'brk', style: 'white-space:pre-wrap', text: c.lines.join('\n') }));
   }
+
+  // ================= ANNOUNCEMENTS: push pictures and text to everyone's screen =================
+  const canAnnounce = () => !!S && (isGM() || !!(S.settings && S.settings.playerAnnounce));
+  // write an announcement (optionally pre-filled when forwarding something)
+  function openAnnounce(pre) {
+    if (!canAnnounce()) return toast('Only the DM can send announcements in this game', true);
+    pre = pre || {};
+    const m = modal(pre.forward ? '📣 Forward as an announcement' : '📣 New announcement', true); m.classList.add('announce-compose');
+    const title = el('input', { class: 'grow', value: pre.title || '', placeholder: 'Title (optional), e.g. A letter arrives', style: 'font-size:1.1rem' });
+    const text = el('textarea', { style: 'width:100%;min-height:150px;line-height:1.5', value: pre.text || '', placeholder: 'What everyone should read. You can also paste or drop pictures here.' });
+    let imgs = (pre.imgs || []).slice(0, 8);
+    const gal = el('div', { class: 'ann-thumbs' });
+    const drawGal = () => { gal.textContent = ''; imgs.forEach((u, i) => gal.append(el('div', { class: 'ann-thumb' }, el('img', { src: u }), el('button', { class: 'small ghost', text: '✕', title: 'Remove', onclick: () => { imgs.splice(i, 1); drawGal(); } })))); if (!imgs.length) gal.append(el('span', { class: 'dim', style: 'font-size:.85rem', text: 'No pictures yet.' })); };
+    const addFile = async f => { if (imgs.length >= 8) return toast('Up to 8 pictures per announcement', true); try { const r = await loadImage(f, 1600); imgs.push(r.url); drawGal(); } catch (e) { toast('Could not read that picture', true); } };
+    const addFiles = files => { for (const f of files) if (/^image\//.test(f.type)) addFile(f); };
+    const pick = () => { const i = el('input', { type: 'file', accept: 'image/*', multiple: true }); i.onchange = () => addFiles(i.files); i.click(); };
+    const link = () => askText('Picture link (https://…)', '', u => { if (!/^https:\/\//.test(u)) return toast('Links must start with https://', true); imgs.push(u.trim()); openAnnounce({ title: title.value, text: text.value, imgs, forward: pre.forward }); });
+    m.addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+    m.addEventListener('dragover', e => { e.preventDefault(); m.classList.add('drop'); }); m.addEventListener('dragleave', () => m.classList.remove('drop'));
+    m.addEventListener('drop', e => { e.preventDefault(); m.classList.remove('drop'); addFiles(e.dataTransfer.files); });
+    // who gets it
+    const who = el('select', null, el('option', { value: 'all', text: 'Everyone' }), el('option', { value: 'some', text: 'Chosen players…' }));
+    const picks = el('div', { class: 'row', style: 'flex-wrap:wrap' }); const chosen = new Set();
+    const drawPicks = () => { picks.textContent = ''; if (who.value !== 'some') return; const ps = Object.values(S.players).filter(p => p.id !== me.id); if (!ps.length) picks.append(el('span', { class: 'dim', text: 'Nobody else has joined yet.' }));
+      for (const p of ps) picks.append(el('label', { class: 'row', style: 'gap:4px;text-transform:none' }, el('input', { type: 'checkbox', checked: chosen.has(p.id), onchange: e => { e.target.checked ? chosen.add(p.id) : chosen.delete(p.id); } }), p.name + (p.id === S.gmId ? ' (DM)' : ''))); };
+    who.onchange = drawPicks; drawGal();
+    const send = () => {
+      if (!title.value.trim() && !text.value.trim() && !imgs.length) return toast('Add some text or a picture first', true);
+      if (who.value === 'some' && !chosen.size) return toast('Tick at least one player', true);
+      request({ type: 'announce', announce: { title: title.value.trim(), text: text.value, imgs, from: pre.from || '' }, to: who.value === 'some' ? [...chosen] : null });
+      closeModal(); toast('📣 Announcement sent'); if (curTab !== 'chat') flashChat();
+    };
+    m.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, title), text,
+      el('div', { class: 'section-h', text: 'Pictures (up to 8)' }), gal,
+      el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:6px' }, el('button', { class: 'small', text: '🖼 Add pictures…', onclick: pick }), el('button', { class: 'small ghost', text: '🔗 Picture link…', onclick: link }),
+        el('span', { class: 'dim', style: 'font-size:.78rem', text: 'or paste (Ctrl+V) / drag pictures onto this box' })),
+      pre.from ? el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Forwarded from: ' + pre.from }) : null,
+      el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:12px' }, el('label', { text: 'Send to' }), who), picks,
+      isGM() ? el('label', { class: 'row', style: 'margin-top:8px;font-size:.8rem' }, el('input', { type: 'checkbox', checked: !!(S.settings && S.settings.playerAnnounce), onchange: e => request({ type: 'meta', settings: { playerAnnounce: e.target.checked } }) }), 'Let players send announcements too') : null,
+      el('div', { class: 'row', style: 'margin-top:12px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }), el('button', { class: 'pink', style: 'padding:10px 22px', text: '📣 Send', onclick: send })));
+    setTimeout(() => (pre.title || pre.text ? text : title).focus(), 0);
+  }
+  // the pop-up on everyone's screen. Several arriving at once wait in line.
+  const annQueue = [];
+  function showAnnouncement(msg) {
+    if (msg) annQueue.push(msg);
+    if ($('#announcePop') || !annQueue.length) return;
+    const m = annQueue.shift(); const a = m.announce;
+    const close = () => { pop.remove(); showAnnouncement(); };
+    const pop = el('div', { id: 'announcePop', class: 'overlay', onclick: e => { if (e.target.id === 'announcePop') close(); } },
+      el('div', { class: 'modal frame wide announce-card' },
+        el('div', { class: 'ann-head' }, el('span', { class: 'ann-icon', text: '📣' }), el('div', { class: 'grow' }, el('div', { class: 'ann-from', text: (m.name || playerName(m.from)) + (m.to ? ' · just for you' + (m.to.length > 2 ? ' and others' : '') : ' · to everyone') + (a.from ? ' · from ' + a.from : '') }), a.title ? el('h2', { class: 'ann-title', text: a.title }) : null)),
+        annBody(a, true),
+        el('div', { class: 'row', style: 'margin-top:14px' }, canAnnounce() ? el('button', { class: 'ghost', text: '📣 Forward', onclick: () => { close(); forwardAnnouncement(m); } }) : null, el('div', { class: 'grow' }), el('button', { class: 'primary', style: 'padding:10px 26px', text: 'Got it', onclick: close }))));
+    document.body.appendChild(pop);
+    playChime();
+  }
+  function annBody(a, big) {
+    const box = el('div', { class: 'ann-body' + (big ? ' big' : '') });
+    if (a.imgs && a.imgs.length) box.append(el('div', { class: 'ann-gallery n' + Math.min(a.imgs.length, 4) }, ...a.imgs.map(u => el('img', { src: u, loading: 'lazy', title: 'Click to see it full size', onclick: () => lightbox(u, a.imgs) }))));
+    if (a.text) box.append(el('div', { class: 'ann-text', text: a.text }));
+    return box;
+  }
+  function forwardAnnouncement(m) { const a = m.announce; openAnnounce({ title: a.title, text: a.text, imgs: a.imgs, from: a.from || (m.name || playerName(m.from)), forward: true }); }
+  function announceMsgEl(m) {
+    const a = m.announce;
+    return el('div', { class: 'msg announce' + (m.to ? ' priv' : ''), style: '--c:' + playerColor(m.from) },
+      el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: '📣 ' + (m.name || playerName(m.from)) + (m.to ? ' (to ' + m.to.filter(id => id !== m.from && id !== S.gmId).map(playerName).join(', ') + ')' : '') }),
+      a.title ? el('div', { class: 'ann-title small', text: a.title }) : null, annBody(a, false),
+      el('div', { class: 'row', style: 'gap:4px;margin-top:4px' }, el('button', { class: 'small ghost', text: 'Show big', onclick: () => showAnnouncement(m) }), canAnnounce() ? el('button', { class: 'small ghost', text: '📣 Forward', onclick: () => forwardAnnouncement(m) }) : null));
+  }
+  // full-size picture viewer, arrows for the others
+  function lightbox(u, all) {
+    all = all && all.length ? all : [u]; let i = Math.max(0, all.indexOf(u));
+    const img = el('img'); const show = () => { img.src = all[i]; };
+    const lb = el('div', { class: 'lightbox', onclick: e => { if (e.target === lb || e.target === img) lb.remove(); } }, img,
+      all.length > 1 ? el('button', { class: 'lb-prev', text: '◀', onclick: e => { e.stopPropagation(); i = (i - 1 + all.length) % all.length; show(); } }) : null,
+      all.length > 1 ? el('button', { class: 'lb-next', text: '▶', onclick: e => { e.stopPropagation(); i = (i + 1) % all.length; show(); } }) : null,
+      canAnnounce() ? el('button', { class: 'lb-fwd pink', text: '📣 Announce this picture', onclick: e => { e.stopPropagation(); lb.remove(); openAnnounce({ imgs: [all[i]], forward: true }); } }) : null);
+    show(); document.body.appendChild(lb);
+  }
+  function playChime() {
+    if (vol.mute) return;
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const t = ac.currentTime;
+      [660, 880].forEach((f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; o.type = 'triangle'; g.gain.setValueAtTime(0.0001, t + k * 0.14); g.gain.exponentialRampToValueAtTime(0.18 * (vol.sfx ?? 0.9), t + k * 0.14 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + k * 0.14 + 0.5); o.connect(g).connect(ac.destination); o.start(t + k * 0.14); o.stop(t + k * 0.14 + 0.55); });
+      setTimeout(() => ac.close(), 1200); } catch (e) { }
+  }
+  // the pictures inside a piece of homebrew markdown
+  function imgsIn(md) { return [...String(md || '').matchAll(/!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/g)].map(x => x[1]).slice(0, 8); }
+  $('#announceBtn').onclick = () => openAnnounce();
+  document.addEventListener('click', e => { const im = e.target.closest && e.target.closest('.brew img'); if (im) { const all = [...im.closest('.brew').querySelectorAll('img')].map(x => x.src); lightbox(im.src, all); } });
 
   // ================= RIGHT-CLICK: only the game's own menus =================
   // (text boxes keep the normal copy / paste menu)
