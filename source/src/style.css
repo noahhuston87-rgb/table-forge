@@ -698,3 +698,6 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .lightbox .lb-prev,.lightbox .lb-next{ position:absolute;top:50%;font-size:1.6rem;background:rgba(0,0,0,.5);color:#fff;border-color:#fff4 } .lb-prev{ left:16px } .lb-next{ right:16px }
 .lightbox .lb-fwd{ position:absolute;bottom:20px;left:50%;transform:translateX(-50%) }
 @media (max-width:760px){ #announceBtn{ font-size:0;padding:4px 8px } #announceBtn::first-letter{ font-size:1rem } }
+
+.pagebox{ border:1px solid var(--line);border-radius:var(--r);padding:8px;margin:8px 0;display:flex;flex-direction:column;gap:6px }
+.pagebox input[type=number]{ width:84px }

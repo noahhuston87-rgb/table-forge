@@ -87,4 +87,13 @@ t('SRD monster data becomes a sheet', () => {
     actions: [{ name: 'Scimitar', desc: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.', attack_bonus: 4, damage: [{ damage_type: { name: 'Slashing' }, damage_dice: '1d6+2' }] }] });
   assert.strictEqual(sh.ac, 15); assert.strictEqual(sh.cr, '1/4'); assert.strictEqual(T.skillBonus(sh, 'stealth', '2014'), 6); assert.strictEqual(sh.attacks[0].type, 'slashing'); assert.strictEqual(sh.features[0].name, 'Nimble Escape');
 });
+t('maps: cell width, scale and token rescaling', () => {
+  const g = T.upgrade(T.newCampaign('t', 'dm', 'DM')); const gm = { id: 'dm', isGM: true };
+  const run = req => { const r = T.handleRequest(g, req, gm); if (r.error) throw new Error(r.error); r.ops.forEach(o => T.apply(g, o)); };
+  run({ type: 'map.add', name: 'm', w: 25 * 70, h: 20 * 70, grid: 70, ft: 10 }); const m = g.maps[g.activeMapId];
+  run({ type: 'token.add', mapId: m.id, token: { x: 140, y: 70 } }); run({ type: 'token.add', mapId: m.id, token: { x: 420, y: 70 } });
+  const [a, b] = Object.values(m.tokens); assert.strictEqual(T.tokenDistance(m, a, b), 40); assert.strictEqual(T.moveFeet(m, 0, 0, 210, 0), 30);
+  run({ type: 'map.update', id: m.id, patch: { w: 25 * 140, h: 20 * 140, grid: { size: 140 }, scaleTokens: 2 } });
+  assert.deepStrictEqual([a.x, a.y, b.x], [280, 140, 840]); assert.strictEqual(T.tokenDistance(m, a, b), 40); assert.strictEqual(m.w, 3500);
+});
 console.log(n + ' tests passed');

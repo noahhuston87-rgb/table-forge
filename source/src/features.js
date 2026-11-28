@@ -1085,7 +1085,7 @@
     const val = el('div', { style: 'font-family:var(--display);font-size:2rem;color:var(--p);text-align:center', text: t.size + ' squares' });
     const r = el('input', { type: 'range', min: 0.25, max: 10, step: 0.25, value: t.size, style: 'width:100%', oninput: e => { t.size = Number(e.target.value); val.textContent = t.size + ' squares'; draw(); } });
     m.append(val, r, el('div', { class: 'row', style: 'flex-wrap:wrap;margin:10px 0' }, ...[[0.5, 'Tiny ½'], [1, 'Medium 1'], [2, 'Large 2'], [3, 'Huge 3'], [4, 'Gargantuan 4'], [6, 'Colossal 6']].map(([v, l]) => el('button', { class: 'small', text: l, onclick: () => { r.value = v; r.oninput({ target: r }); } }))),
-      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Size is how many 5-foot squares wide the token is: Tiny ½, Small/Medium 1, Large 2, Huge 3, Gargantuan 4.' }),
+      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Size is how many squares wide the token is: Tiny ½, Small/Medium 1, Large 2, Huge 3, Gargantuan 4 (on a 5-foot grid).' }),
       el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Done', onclick: () => { setTokenSize(t, t.size); closeModal(); } })));
   }
 

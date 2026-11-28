@@ -18,7 +18,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await gm.waitForSelector('#table:not(.hidden)'); await gm.evaluate(() => window.__tfAllowWeb()); await sleep(200);
   await gm.waitForFunction(() => document.querySelector('#netText').textContent.includes('Hosting'));
   const code = await gm.evaluate(() => location.hash.split('=')[1]);
-  await gm.click('#tabs button[data-tab=maps]'); await gm.click('text=+ Blank grid'); await sleep(200);
+  await gm.click('#tabs button[data-tab=maps]'); await gm.click('text=+ Blank map'); await gm.click('.modal button:has-text("Create map")'); await sleep(200);
   // two homebrews: one shared, one secret
   await gm.click('#tabs button[data-tab=books]');
   for (const [title, text] of [['Player Guide', '# Player Guide\n## Sea Elves\nThey swim.'], ['DM Secrets', '# Villain\nThe duke is a dragon.\n{{monster\n## Bog Goblin\n*Small humanoid*\n**Armor Class** :: 1\n**Hit Points** :: 300 (40d6)\n|8 (-1)|14 (+2)|12 (+1)|10 (+0)|8 (-1)|8 (-1)|\n**Challenge** :: 1/4\n}}']]) {

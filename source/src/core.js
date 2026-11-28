@@ -210,7 +210,7 @@
     return state;
   }
   function newMap(name, img, w, h) {
-    return { id: uid(), name: str(name || 'Map', 80), img: img || '', w: w || 2000, h: h || 1400, grid: { size: 70, show: true, ox: 0, oy: 0, color: '', alpha: 0.25 }, tokens: {}, bg: '#1b1610' };
+    return { id: uid(), name: str(name || 'Map', 80), img: img || '', w: w || 2000, h: h || 1400, grid: { size: 70, show: true, ox: 0, oy: 0, color: '', alpha: 0.25, ft: 5 }, tokens: {}, bg: '#1b1610' };
   }
 
   const MAX_CHAT = 400;
@@ -221,7 +221,7 @@
       case 'player.upsert': state.players[op.player.id] = Object.assign(state.players[op.player.id] || {}, op.player); break;
       case 'meta': if (op.name) state.name = op.name; if (op.theme !== undefined) state.theme = op.theme; if (op.edition) state.edition = op.edition; if (op.settings) state.settings = Object.assign({}, state.settings, op.settings); break;
       case 'map.add': state.maps[op.map.id] = op.map; if (!state.activeMapId) state.activeMapId = op.map.id; break;
-      case 'map.update': if (state.maps[op.id]) { const m = state.maps[op.id]; if (op.patch.grid) m.grid = Object.assign({}, m.grid, op.patch.grid); for (const k of ['name', 'bg', 'img', 'w', 'h']) if (op.patch[k] !== undefined) m[k] = op.patch[k]; } break;
+      case 'map.update': if (state.maps[op.id]) { const m = state.maps[op.id]; const k0 = op.patch.scaleTokens; if (k0) { for (const t of Object.values(m.tokens)) { t.x = Math.round(t.x * k0); t.y = Math.round(t.y * k0); } m.grid = Object.assign({}, m.grid, { ox: Math.round((m.grid.ox || 0) * k0), oy: Math.round((m.grid.oy || 0) * k0) }); } if (op.patch.grid) m.grid = Object.assign({}, m.grid, op.patch.grid); for (const k of ['name', 'bg', 'img', 'w', 'h']) if (op.patch[k] !== undefined) m[k] = op.patch[k]; } break;
       case 'map.delete': delete state.maps[op.id]; if (state.activeMapId === op.id) state.activeMapId = Object.keys(state.maps)[0] || null; break;
       case 'map.activate': if (state.maps[op.id]) state.activeMapId = op.id; break;
       case 'token.add': if (state.maps[op.mapId]) state.maps[op.mapId].tokens[op.token.id] = op.token; break;
@@ -303,10 +303,11 @@
 
   // ---------- movement in combat ----------
   // While anyone is on the initiative tracker, a token linked to a character can move up to its speed per round.
-  // One grid square = 5 feet. Diagonals count as 5 ft (the standard grid rule in both rule sets).
+  // One grid square = 5 feet by default (the DM can change the map's scale). Diagonals count as one square (the standard grid rule in both rule sets).
+  function sqFt(m) { return clamp((m && m.grid && m.grid.ft) || 5, 1, 1000); }
   function combatOn(state) { return !!(state.init && state.init.list && state.init.list.length); }
   function tokenSpeed(state, t) { const sh = t && t.sheetId && state.sheets[t.sheetId]; return sh ? speedOf(sh, state.edition) : null; }
-  function moveFeet(m, x1, y1, x2, y2) { return Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size) * 5; }
+  function moveFeet(m, x1, y1, x2, y2) { return Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size) * sqFt(m); }
   function movedThisRound(state, t) { upgrade(state); return Number(state.init.moved[t.id]) || 0; }
   function isTokensTurn(state, t) { const cur = state.init.list[state.init.turn]; return !!(cur && t.sheetId && cur.sheetId === t.sheetId); }
 
@@ -317,7 +318,7 @@
     const [x1, y1] = tokenCentre(a, m), [x2, y2] = tokenCentre(b, m);
     const cd = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size;
     const gap = Math.max(0, Math.round(cd - (a.size + b.size) / 2));
-    return (gap + 1) * 5;
+    return (gap + 1) * sqFt(m);
   }
   function safeFormula(f) { f = String(f || '').replace(/\s+/g, ''); if (!f) return ''; if (!/^[+-]/.test(f)) f = '+' + f; try { roll('0' + f); return f; } catch (e) { return null; } }
   const UNARMED = { name: 'Unarmed strike', ability: 'STR', prof: true, damage: '1', type: 'bludgeoning', range: '5', addMod: true };
@@ -506,8 +507,9 @@
       }
       case 'map.add': {
         if (!isGM) return deny();
-        const m = newMap(req.name, isImg(req.img) ? req.img : '', clamp(req.w, 100, 12000), clamp(req.h, 100, 12000));
-        if (req.grid) m.grid.size = clamp(req.grid, 10, 400);
+        const m = newMap(req.name, isImg(req.img) ? req.img : '', clamp(req.w, 50, 20000), clamp(req.h, 50, 20000));
+        if (req.grid) m.grid.size = clamp(req.grid, 8, 1000);
+        if (req.ft) m.grid.ft = clamp(req.ft, 1, 1000);
         out.ops.push({ type: 'map.add', map: m }); return out;
       }
       case 'map.update': {
@@ -515,8 +517,9 @@
         const p = {}; const q = req.patch || {};
         if (q.name !== undefined) p.name = str(q.name, 80);
         if (q.bg !== undefined && /^#[0-9a-f]{6}$/i.test(q.bg)) p.bg = q.bg;
-        if (q.grid) { p.grid = {}; if (q.grid.size !== undefined) p.grid.size = clamp(q.grid.size, 10, 400); if (q.grid.show !== undefined) p.grid.show = !!q.grid.show; if (q.grid.ox !== undefined) p.grid.ox = clamp(q.grid.ox, -400, 400); if (q.grid.oy !== undefined) p.grid.oy = clamp(q.grid.oy, -400, 400); if (q.grid.alpha !== undefined) p.grid.alpha = clamp(q.grid.alpha, 0, 1); if (q.grid.color !== undefined && /^#[0-9a-f]{6}$/i.test(q.grid.color)) p.grid.color = q.grid.color; }
-        if (q.w !== undefined) p.w = clamp(q.w, 100, 12000); if (q.h !== undefined) p.h = clamp(q.h, 100, 12000);
+        if (q.grid) { p.grid = {}; if (q.grid.size !== undefined) p.grid.size = clamp(q.grid.size, 8, 1000); if (q.grid.ft !== undefined) p.grid.ft = clamp(q.grid.ft, 1, 1000); if (q.grid.show !== undefined) p.grid.show = !!q.grid.show; if (q.grid.ox !== undefined) p.grid.ox = clamp(q.grid.ox, -1000, 1000); if (q.grid.oy !== undefined) p.grid.oy = clamp(q.grid.oy, -1000, 1000); if (q.grid.alpha !== undefined) p.grid.alpha = clamp(q.grid.alpha, 0, 1); if (q.grid.color !== undefined && /^#[0-9a-f]{6}$/i.test(q.grid.color)) p.grid.color = q.grid.color; }
+        if (q.w !== undefined) p.w = clamp(q.w, 50, 20000); if (q.h !== undefined) p.h = clamp(q.h, 50, 20000);
+        if (q.scaleTokens !== undefined && Number(q.scaleTokens) !== 1) p.scaleTokens = clamp(q.scaleTokens, 0.02, 50);
         out.ops.push({ type: 'map.update', id: req.id, patch: p }); return out;
       }
       case 'map.delete': if (!isGM) return deny(); out.ops.push({ type: 'map.delete', id: str(req.id, 20) }); return out;
@@ -947,7 +950,7 @@
 
   root.TF = { uid, code, clone, roll, rollToText, critDice, d20, EDITIONS, ABILS, ABIL_NAMES, SKILLS, CLASSES, HIT_DIE, CASTER, DAMAGE_TYPES, MASTERY, SLOTS, XP_LEVELS,
     mod, crNum, profBonus, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
-    blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, movedThisRound, isTokensTurn,
+    blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };
 })(typeof window !== 'undefined' ? window : globalThis);

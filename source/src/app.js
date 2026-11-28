@@ -508,7 +508,7 @@
       ctx.save(); ctx.strokeStyle = TH.t; ctx.lineWidth = 3 / v.z; ctx.setLineDash([10 / v.z, 6 / v.z]);
       ctx.beginPath(); ctx.moveTo(ruler.x1, ruler.y1); ctx.lineTo(ruler.x2, ruler.y2); ctx.stroke(); ctx.setLineDash([]);
       const sq = Math.hypot(ruler.x2 - ruler.x1, ruler.y2 - ruler.y1) / g.size;
-      const label = Math.round(sq) + ' sq · ' + (Math.round(Math.max(Math.abs(ruler.x2 - ruler.x1), Math.abs(ruler.y2 - ruler.y1)) / g.size) * 5) + ' ft';
+      const label = Math.round(sq * 10) / 10 + ' sq · ' + (Math.round(Math.max(Math.abs(ruler.x2 - ruler.x1), Math.abs(ruler.y2 - ruler.y1)) / g.size) * N.sqFt(m)) + ' ft';
       ctx.font = 'bold ' + (16 / v.z) + 'px ' + mapFont() + ''; const tw = ctx.measureText(label).width;
       ctx.fillStyle = '#000c'; ctx.fillRect(ruler.x2 + 10 / v.z, ruler.y2 - 22 / v.z, tw + 12 / v.z, 24 / v.z);
       ctx.fillStyle = TH.t; ctx.fillText(label, ruler.x2 + 16 / v.z, ruler.y2 - 5 / v.z); ctx.restore();
@@ -534,12 +534,12 @@
     const g = m.grid.size, p = tokenPx(t, m);
     let nx = drag.x, ny = drag.y; if (g >= 4) { nx = snap(nx, g, m.grid.ox); ny = snap(ny, g, m.grid.oy); }
     const x1 = t.x + p / 2, y1 = t.y + p / 2, x2 = nx + p / 2, y2 = ny + p / 2;
-    const sq = Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / g), metres = sq * 5;
+    const sq = Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / g), metres = sq * N.sqFt(m);
     const b = moveBudget(t); const run = b ? b.left : null;
     const over = run !== null && metres > run;
     ctx.save();
     if (layer === 'under') {
-      if (run) { ctx.setLineDash([8 / v.z, 6 / v.z]); ctx.strokeStyle = b && b.combat && over ? '#ff3344' : TH.s; ctx.globalAlpha = 0.6; ctx.lineWidth = 2 / v.z; ctx.beginPath(); ctx.rect(x1 - (run / 5 + 0.5) * g, y1 - (run / 5 + 0.5) * g, (run / 5 * 2 + 1) * g, (run / 5 * 2 + 1) * g); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 0.08; ctx.fillStyle = TH.s; ctx.fill(); ctx.globalAlpha = 1; }
+      if (run) { const rs = Math.floor(run / N.sqFt(m)); ctx.setLineDash([8 / v.z, 6 / v.z]); ctx.strokeStyle = b && b.combat && over ? '#ff3344' : TH.s; ctx.globalAlpha = 0.6; ctx.lineWidth = 2 / v.z; ctx.beginPath(); ctx.rect(x1 - (rs + 0.5) * g, y1 - (rs + 0.5) * g, (rs * 2 + 1) * g, (rs * 2 + 1) * g); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 0.08; ctx.fillStyle = TH.s; ctx.fill(); ctx.globalAlpha = 1; }
       ctx.globalAlpha = 0.35; ctx.strokeStyle = TH.p; ctx.lineWidth = 2 / v.z; ctx.setLineDash([4 / v.z, 4 / v.z]); ctx.strokeRect(nx, ny, p, p); // where it will land
       ctx.restore(); return;
     }
@@ -767,9 +767,12 @@
   // ================= MAPS PANE (DM) =================
   function renderMaps() {
     const box = $('#mapsPane'); box.textContent = ''; if (!isGM()) return;
+    const q = LS.get('tf-map-quality', 4096);
     box.append(el('div', { class: 'row' },
-      el('button', { class: 'primary grow', text: '⬆ Upload map image', onclick: () => pickImage(4096, (url, w, h, name) => { request({ type: 'map.add', name: name.replace(/\.[^.]+$/, ''), img: url, w, h, grid: Math.max(30, Math.round(Math.max(w, h) / 30)) }); toast('Map added'); }) }),
-      el('button', { class: 'grow', text: '+ Blank grid', onclick: () => request({ type: 'map.add', name: 'Blank grid', w: 30 * 70, h: 20 * 70, grid: 70 }) })));
+      el('button', { class: 'primary grow', text: '⬆ Upload map image', onclick: () => pickImage(q, (url, w, h, name) => openPageSize({ name: name.replace(/\.[^.]+$/, ''), img: url, w, h })) }),
+      el('button', { class: 'grow', text: '+ Blank map', onclick: () => openPageSize({ name: 'Blank map' }) })),
+      el('label', { class: 'row', style: 'font-size:.78rem' }, el('span', { class: 'grow', text: 'Upload quality (longest side)' }),
+        el('select', { onchange: e => LS.set('tf-map-quality', Number(e.target.value)) }, ...[[2048, '2048 px (fast)'], [4096, '4096 px (sharp)'], [8192, '8192 px (very sharp, big)'], [16000, 'Original (up to 16000 px)']].map(([v, l]) => el('option', { value: v, text: l, selected: q === v })))));
     const maps = Object.values(S.maps);
     if (maps.length) box.append(el('div', { class: 'section-h', text: 'MAPS (THE HIGHLIGHTED ONE IS WHAT PLAYERS SEE)' }));
     for (const m of maps) {
@@ -782,15 +785,31 @@
     const m = activeMap(); if (!m) return;
     const up = patch => request({ type: 'map.update', id: m.id, patch });
     const num = (label, val, min, max, fn) => el('label', { class: 'row' }, el('span', { class: 'grow', text: label }), el('input', { type: 'number', value: val, min, max, onchange: e => fn(Number(e.target.value)) }));
+    const g = m.grid, cols = m.w / g.size, rows = m.h / g.size;
+    const r1 = n => Math.round(n * 100) / 100;
     box.append(el('div', { class: 'section-h', text: 'CURRENT MAP' }),
       el('label', { class: 'row' }, el('span', { text: 'Name' }), el('input', { class: 'grow', value: m.name, onchange: e => up({ name: e.target.value }) })),
-      el('label', { class: 'row' }, el('span', { class: 'grow', text: 'Grid square size (px)' }), el('input', { type: 'range', min: 10, max: 300, value: m.grid.size, oninput: e => { m.grid.size = Number(e.target.value); draw(); }, onchange: e => up({ grid: { size: Number(e.target.value) } }) }), el('span', { class: 'mono', text: String(m.grid.size) })),
-      num('Grid shift left/right', m.grid.ox, -300, 300, v => up({ grid: { ox: v } })),
-      num('Grid shift up/down', m.grid.oy, -300, 300, v => up({ grid: { oy: v } })),
-      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: m.grid.show, onchange: e => up({ grid: { show: e.target.checked } }) }), 'Show grid',
-        el('input', { type: 'color', value: m.grid.color || TH.p, title: 'Grid colour', onchange: e => up({ grid: { color: e.target.value } }), style: 'width:40px;height:26px;padding:0;margin-left:auto' }),
-        el('input', { type: 'range', min: 0.05, max: 1, step: 0.05, value: m.grid.alpha, onchange: e => up({ grid: { alpha: Number(e.target.value) } }), title: 'Grid opacity' })),
-      m.img ? null : el('div', { class: 'row' }, num('Width (squares)', Math.round(m.w / m.grid.size), 2, 200, v => up({ w: v * m.grid.size })), num('Height', Math.round(m.h / m.grid.size), 2, 200, v => up({ h: v * m.grid.size }))),
+      el('div', { class: 'pagebox' },
+        el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { text: 'Page size' }), el('span', { class: 'dim mono', style: 'font-size:.8rem', text: Math.round(m.w) + ' × ' + Math.round(m.h) + ' px' })),
+        el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Squares' }),
+          el('input', { type: 'number', value: r1(cols), min: 1, max: 500, step: 'any', title: 'Width in squares', onchange: e => up({ w: Math.max(1, Number(e.target.value)) * g.size }) }), el('span', { text: '×' }),
+          el('input', { type: 'number', value: r1(rows), min: 1, max: 500, step: 'any', title: 'Height in squares', onchange: e => up({ h: Math.max(1, Number(e.target.value)) * g.size }) })),
+        el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Pixels' }),
+          el('input', { type: 'number', value: Math.round(m.w), min: 50, max: 20000, title: 'Width in pixels', onchange: e => up({ w: Number(e.target.value) }) }), el('span', { text: '×' }),
+          el('input', { type: 'number', value: Math.round(m.h), min: 50, max: 20000, title: 'Height in pixels', onchange: e => up({ h: Number(e.target.value) }) })),
+        el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Cell width (px per square)' }), el('input', { type: 'number', value: r1(g.size), min: 8, max: 1000, step: 'any', onchange: e => setCell(m, Number(e.target.value)) })),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...[35, 50, 70, 100, 140, 200].map(v => el('button', { class: 'small' + (Math.round(g.size) === v ? ' primary' : ' ghost'), text: v + (v === 70 ? ' (Roll20)' : ''), onclick: () => setCell(m, v) }))),
+        el('input', { type: 'range', min: 8, max: 400, value: Math.min(400, g.size), style: 'width:100%', title: 'Cell width', oninput: e => { e.target.title = e.target.value + ' px'; }, onchange: e => setCell(m, Number(e.target.value)) }),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('span', { class: 'grow', text: 'When the cell width changes' }),
+          el('select', { onchange: e => LS.set('tf-cell-keep', e.target.value) }, el('option', { value: 'squares', text: 'keep the squares (map grows or shrinks)', selected: LS.get('tf-cell-keep', 'squares') === 'squares' }), el('option', { value: 'pixels', text: 'keep the pixels (more or fewer squares)', selected: LS.get('tf-cell-keep', 'squares') === 'pixels' }))),
+        el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Scale: 1 square =' }), el('input', { type: 'number', value: N.sqFt(m), min: 1, max: 1000, onchange: e => up({ grid: { ft: Number(e.target.value) } }) }), el('span', { text: 'ft' })),
+        m.img ? el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('button', { class: 'small pink', text: '📐 Line up with the picture\'s grid…', title: 'For map pictures that already have a grid drawn on them', onclick: () => openAlignGrid(m) }),
+          el('button', { class: 'small ghost', text: 'Picture\'s own size', title: 'Set the page to the picture\'s pixel size', onclick: () => { const im = new Image(); im.onload = () => syncMap(m, { w: im.naturalWidth, h: im.naturalHeight }); im.src = m.img; } })) : null),
+      num('Grid shift left/right (px)', g.ox, -1000, 1000, v => up({ grid: { ox: v } })),
+      num('Grid shift up/down (px)', g.oy, -1000, 1000, v => up({ grid: { oy: v } })),
+      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: g.show, onchange: e => up({ grid: { show: e.target.checked } }) }), 'Show grid',
+        el('input', { type: 'color', value: g.color || TH.p, title: 'Grid colour', onchange: e => up({ grid: { color: e.target.value } }), style: 'width:40px;height:26px;padding:0;margin-left:auto' }),
+        el('input', { type: 'range', min: 0.05, max: 1, step: 0.05, value: g.alpha, onchange: e => up({ grid: { alpha: Number(e.target.value) } }), title: 'Grid opacity' })),
       el('label', { class: 'row' }, el('span', { class: 'grow', text: 'Background colour' }), el('input', { type: 'color', value: m.bg || '#0b0f1a', onchange: e => up({ bg: e.target.value }), style: 'width:40px;height:26px;padding:0' })));
     box.append(el('div', { class: 'section-h', text: 'ADD A TOKEN (NPC, ENEMY, OBJECT)' }));
     const tn = el('input', { class: 'grow', placeholder: 'Name, e.g. Goblin #1' });
@@ -801,6 +820,55 @@
     box.append(el('div', { class: 'row' }, tn, tc), el('div', { class: 'row' }, pic, el('label', { class: 'row' }, hid, 'hidden'), el('div', { class: 'grow' }),
       el('button', { class: 'primary', text: 'Place', onclick: () => { placeToken({ name: tn.value.trim() || 'NPC', color: tc.value, img: timg, hidden: hid.checked }); tn.value = ''; timg = ''; pic.textContent = 'Picture…'; } })));
     box.append(el('p', { class: 'dim', style: 'font-size:14px', text: 'Tips: drag tokens to move them (they snap to the 5-foot grid). Right-click a token for options, double-click to open its sheet. Hidden tokens are only visible to you. Drag empty space to pan, scroll to zoom. For monsters with stats, use Sheets → Monster library.' }));
+  }
+  // change the cell width: either keep the number of squares (the map and its tokens scale) or keep the map's pixel size
+  function setCell(m, size) {
+    size = Math.max(8, Math.min(1000, Number(size) || 70)); const k = size / m.grid.size; if (!isFinite(k) || k === 1) return;
+    if (LS.get('tf-cell-keep', 'squares') === 'squares') request({ type: 'map.update', id: m.id, patch: { w: m.w * k, h: m.h * k, grid: { size }, scaleTokens: k } });
+    else request({ type: 'map.update', id: m.id, patch: { grid: { size } } });
+    if (views[m.id]) delete views[m.id]; setTimeout(() => fitView(true), 60);
+  }
+  // send a locally previewed change (slider) or a new page size, scaling tokens with the map
+  function syncMap(m, size) {
+    const cur = S.maps[m.id]; if (!cur) return;
+    if (size) { const k = size.w / cur.w; request({ type: 'map.update', id: m.id, patch: { w: size.w, h: size.h, grid: { size: cur.grid.size * k }, scaleTokens: k } }); }
+    else request({ type: 'map.update', id: m.id, patch: { w: m.w, h: m.h, grid: { size: m.grid.size } } });
+    if (views[m.id]) delete views[m.id]; setTimeout(() => fitView(true), 60);
+  }
+  // new map: choose the page size like Roll20 (squares × squares at a cell width), or fit a picture
+  function openPageSize(o) {
+    const md = modal(o.img ? 'New map: ' + o.name : 'New blank map');
+    const name = el('input', { class: 'grow', value: o.name || 'Map' });
+    const cell = el('input', { type: 'number', value: 70, min: 8, max: 1000 });
+    const cols = el('input', { type: 'number', value: o.img ? Math.round(o.w / 70) : 25, min: 1, max: 500, step: 'any' }), rows = el('input', { type: 'number', value: o.img ? Math.round(o.h / 70) : 25, min: 1, max: 500, step: 'any' });
+    const ft = el('input', { type: 'number', value: 5, min: 1, max: 1000 });
+    const how = o.img ? el('select', null, el('option', { value: 'cols', text: 'Size it by squares (stretch the picture to fit)' }), el('option', { value: 'native', text: 'Keep the picture\'s pixels, work out the squares' })) : null;
+    const info = el('div', { class: 'dim mono', style: 'font-size:.8rem' });
+    const calc = () => { const c = Number(cell.value) || 70; if (o.img && how.value === 'native') { cols.value = Math.round(o.w / c * 100) / 100; rows.value = Math.round(o.h / c * 100) / 100; }
+      const w = (Number(cols.value) || 1) * c, h = (Number(rows.value) || 1) * c; info.textContent = Math.round(w) + ' × ' + Math.round(h) + ' px' + (o.img ? ' · picture is ' + o.w + ' × ' + o.h + ' px' : '') + ' · ' + Math.round((Number(cols.value) || 0) * (Number(ft.value) || 5)) + ' × ' + Math.round((Number(rows.value) || 0) * (Number(ft.value) || 5)) + ' ft'; return { w, h, c }; };
+    if (o.img && how) { how.value = 'native'; how.onchange = calc; }
+    cols.oninput = () => { if (how && how.value === 'native') how.value = 'cols'; if (o.img && how.value === 'cols' && document.activeElement === cols) rows.value = Math.round(Number(cols.value) * o.h / o.w * 100) / 100; calc(); };
+    rows.oninput = () => { if (how && how.value === 'native') how.value = 'cols'; calc(); }; cell.oninput = calc; ft.oninput = calc;
+    md.append(el('div', { class: 'col' }, el('div', { class: 'row' }, el('label', { text: 'Name' }), name), how,
+      el('div', { class: 'row' }, el('label', { text: 'Squares' }), cols, el('span', { text: '×' }), rows),
+      el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('label', { text: 'Cell width (px)' }), cell, ...[50, 70, 100, 140].map(v => el('button', { class: 'small ghost', text: String(v), onclick: () => { cell.value = v; calc(); } }))),
+      el('div', { class: 'row' }, el('label', { text: '1 square =' }), ft, el('span', { text: 'ft' })), info,
+      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Like Roll20: the page is a number of squares wide and high, and each square is the cell width in pixels (70 is Roll20\'s default). You can change all of this later in the Maps tab.' }),
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }), el('button', { class: 'primary', text: 'Create map', onclick: () => { const r = calc(); request({ type: 'map.add', name: name.value.trim() || 'Map', img: o.img || '', w: r.w, h: r.h, grid: r.c, ft: Number(ft.value) || 5 }); closeModal(); toast('Map added'); } }))));
+    calc();
+  }
+  // line up the grid with a grid that is already drawn on the map picture
+  function openAlignGrid(m) {
+    const md = modal('📐 Line up with the picture\'s grid');
+    const across = el('input', { type: 'number', value: Math.round(m.w / m.grid.size * 100) / 100, min: 1, max: 500, step: 'any' });
+    const down = el('input', { type: 'number', value: Math.round(m.h / m.grid.size * 100) / 100, min: 1, max: 500, step: 'any' });
+    md.append(el('p', { class: 'dim', text: 'Count the squares drawn on the picture, left to right (and top to bottom if they aren\'t square). The grid is resized to match; the picture stays the same.' }),
+      el('div', { class: 'row' }, el('label', { text: 'Squares across' }), across, el('label', { text: 'down' }), down),
+      el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Line it up', onclick: () => {
+        const a = Number(across.value), d = Number(down.value); if (!(a > 0)) return toast('Type how many squares across', true);
+        const size = m.w / a; const patch = { grid: { size, ox: 0, oy: 0 } }; if (d > 0 && Math.abs(m.h / d - size) > 0.5) patch.h = d * size;
+        request({ type: 'map.update', id: m.id, patch }); closeModal(); toast('Grid lined up: ' + Math.round(size * 10) / 10 + ' px per square. Use grid shift to nudge it.');
+      } })));
   }
   function placeToken(t) {
     if (isPhone()) setTimeout(() => selectTab('map'), 50);
