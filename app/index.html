@@ -535,6 +535,156 @@ body.dice-rainbow .msg .total,.diceprev.dice-rainbow .dv{ background:linear-grad
 body.dice-gem .msg .total,body.dice-metal .msg .total,body.dice-rainbow .msg .total{ background-size:2.6em 100%;background-repeat:repeat-x }
 .msg .total.nat20{ transform-origin:left center }
 
+/* ===== overall shape & style (24) ===== */
+:root{--ink-strong:#111} body.light{--ink-strong:#1e140a} body:not(.light){--ink-strong:#000}
+.shape-prev-classic .sp-box{border-radius:var(--r)}
+.shape-prev-classic .sp-btn{}
+body.shape-smooth :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:14px;border-width:1px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+body.shape-smooth button{border-radius:12px;border-width:1px;transition:all .2s}
+body.shape-smooth :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:10px}
+body.shape-smooth .frame{border-radius:20px;border-width:1px}
+.shape-prev-smooth .sp-box{border-radius:14px;border-width:1px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.shape-prev-smooth .sp-btn{border-radius:12px;border-width:1px;transition:all .2s}
+body.shape-chunky :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:6px;border-width:4px;box-shadow:0 6px 0 color-mix(in srgb,var(--p) 40%,#000)}
+body.shape-chunky button{border-radius:6px;border-width:3px;padding:9px 16px;font-weight:900;font-size:1rem;box-shadow:0 4px 0 color-mix(in srgb,var(--p) 50%,#000)}
+body.shape-chunky :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-width:3px;border-radius:6px;padding:9px 10px;font-weight:700}
+body.shape-chunky .frame{border-width:6px;border-radius:8px}
+.shape-prev-chunky .sp-box{border-radius:6px;border-width:4px;box-shadow:0 6px 0 color-mix(in srgb,var(--p) 40%,#000)}
+.shape-prev-chunky .sp-btn{border-radius:6px;border-width:3px;padding:9px 16px;font-weight:900;font-size:1rem;box-shadow:0 4px 0 color-mix(in srgb,var(--p) 50%,#000)}
+body.shape-sharp :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:0;border-width:1px;box-shadow:none}
+body.shape-sharp button{border-radius:0;border-width:1px}
+body.shape-sharp :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:0}
+body.shape-sharp .frame{border-radius:0;border-width:1px}
+.shape-prev-sharp .sp-box{border-radius:0;border-width:1px;box-shadow:none}
+.shape-prev-sharp .sp-btn{border-radius:0;border-width:1px}
+body.shape-bubbly :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:26px;border-width:2px}
+body.shape-bubbly button{border-radius:999px;padding:6px 16px}
+body.shape-bubbly :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:999px;padding:6px 14px}
+body.shape-bubbly .frame{border-radius:34px}
+.shape-prev-bubbly .sp-box{border-radius:26px;border-width:2px}
+.shape-prev-bubbly .sp-btn{border-radius:999px;padding:6px 16px}
+body.shape-minimal :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:0!important;background:transparent!important;box-shadow:none!important;border-bottom:1px solid var(--line)!important;border-radius:0}
+body.shape-minimal button{border:0;background:transparent;text-decoration:underline;text-underline-offset:3px;box-shadow:none}
+body.shape-minimal :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent}
+body.shape-minimal .frame{border:0;box-shadow:none}
+.shape-prev-minimal .sp-box{border:0!important;background:transparent!important;box-shadow:none!important;border-bottom:1px solid var(--line)!important;border-radius:0}
+.shape-prev-minimal .sp-btn{border:0;background:transparent;text-decoration:underline;text-underline-offset:3px;box-shadow:none}
+body.shape-compact :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){padding:4px 6px!important;margin-bottom:3px}
+body.shape-compact button{padding:2px 6px;font-size:.78rem}
+body.shape-compact :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){padding:3px 5px}
+body.shape-compact .frame{padding:12px!important}
+.shape-prev-compact .sp-box{padding:4px 6px!important;margin-bottom:3px}
+.shape-prev-compact .sp-btn{padding:2px 6px;font-size:.78rem}
+body.shape-spacious :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){padding:16px!important;margin-bottom:10px;border-radius:10px}
+body.shape-spacious button{padding:10px 18px;font-size:1rem;border-radius:8px}
+body.shape-spacious :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){padding:10px 12px;border-radius:8px}
+body.shape-spacious .frame{padding:40px!important;border-radius:12px}
+.shape-prev-spacious .sp-box{padding:16px!important;margin-bottom:10px;border-radius:10px}
+.shape-prev-spacious .sp-btn{padding:10px 18px;font-size:1rem;border-radius:8px}
+body.shape-brutalist :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:3px solid var(--ink-strong)!important;border-radius:0;box-shadow:6px 6px 0 var(--ink-strong)}
+body.shape-brutalist button{border:3px solid var(--ink-strong);border-radius:0;box-shadow:4px 4px 0 var(--ink-strong);font-weight:900}
+body.shape-brutalist :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:3px solid var(--ink-strong);border-radius:0}
+body.shape-brutalist .frame{border:4px solid var(--ink-strong)!important;border-radius:0;box-shadow:10px 10px 0 var(--ink-strong)}
+.shape-prev-brutalist .sp-box{border:3px solid var(--ink-strong)!important;border-radius:0;box-shadow:6px 6px 0 var(--ink-strong)}
+.shape-prev-brutalist .sp-btn{border:3px solid var(--ink-strong);border-radius:0;box-shadow:4px 4px 0 var(--ink-strong);font-weight:900}
+body.shape-glass :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){background:color-mix(in srgb,var(--bg) 45%,transparent)!important;backdrop-filter:blur(10px);border-color:rgba(255,255,255,.18)!important;border-radius:14px}
+body.shape-glass button{background:rgba(255,255,255,.08);backdrop-filter:blur(8px);border-color:rgba(255,255,255,.25);border-radius:10px}
+body.shape-glass :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.2);border-radius:10px}
+body.shape-glass .frame{background:color-mix(in srgb,var(--bg) 55%,transparent)!important;backdrop-filter:blur(16px);border-radius:18px}
+.shape-prev-glass .sp-box{background:color-mix(in srgb,var(--bg) 45%,transparent)!important;backdrop-filter:blur(10px);border-color:rgba(255,255,255,.18)!important;border-radius:14px}
+.shape-prev-glass .sp-btn{background:rgba(255,255,255,.08);backdrop-filter:blur(8px);border-color:rgba(255,255,255,.25);border-radius:10px}
+body.shape-neumorph :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:0!important;border-radius:18px;background:var(--bg)!important;box-shadow:6px 6px 14px rgba(0,0,0,.35),-4px -4px 12px rgba(255,255,255,.07)}
+body.shape-neumorph button{border:0;border-radius:14px;background:var(--bg);box-shadow:4px 4px 10px rgba(0,0,0,.35),-3px -3px 8px rgba(255,255,255,.07)}
+body.shape-neumorph :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:0;border-radius:12px;box-shadow:inset 3px 3px 7px rgba(0,0,0,.35),inset -2px -2px 6px rgba(255,255,255,.06)}
+body.shape-neumorph .frame{border:0!important;border-radius:26px;box-shadow:12px 12px 30px rgba(0,0,0,.4),-8px -8px 24px rgba(255,255,255,.06)!important}
+.shape-prev-neumorph .sp-box{border:0!important;border-radius:18px;background:var(--bg)!important;box-shadow:6px 6px 14px rgba(0,0,0,.35),-4px -4px 12px rgba(255,255,255,.07)}
+.shape-prev-neumorph .sp-btn{border:0;border-radius:14px;background:var(--bg);box-shadow:4px 4px 10px rgba(0,0,0,.35),-3px -3px 8px rgba(255,255,255,.07)}
+body.shape-pixel :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:0;border-width:0!important;box-shadow:0 -4px 0 0 var(--p),0 4px 0 0 var(--p),-4px 0 0 0 var(--p),4px 0 0 0 var(--p);margin:6px 4px}
+body.shape-pixel button{border-radius:0;border:0;box-shadow:0 -3px 0 0 var(--p),0 3px 0 0 var(--p),-3px 0 0 0 var(--p),3px 0 0 0 var(--p);font-family:"Press Start 2P",monospace;font-size:.62rem;margin:3px}
+body.shape-pixel :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:0;border-width:3px}
+body.shape-pixel .frame{border-radius:0;border-width:0!important;box-shadow:0 -6px 0 0 var(--p),0 6px 0 0 var(--p),-6px 0 0 0 var(--p),6px 0 0 0 var(--p)!important}
+.shape-prev-pixel .sp-box{border-radius:0;border-width:0!important;box-shadow:0 -4px 0 0 var(--p),0 4px 0 0 var(--p),-4px 0 0 0 var(--p),4px 0 0 0 var(--p);margin:6px 4px}
+.shape-prev-pixel .sp-btn{border-radius:0;border:0;box-shadow:0 -3px 0 0 var(--p),0 3px 0 0 var(--p),-3px 0 0 0 var(--p),3px 0 0 0 var(--p);font-family:"Press Start 2P",monospace;font-size:.62rem;margin:3px}
+body.shape-scroll :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:3px 3px 14px 14px / 3px 3px 8px 8px;border-width:1px;box-shadow:inset 0 10px 10px -10px rgba(0,0,0,.35),inset 0 -10px 10px -10px rgba(0,0,0,.35)}
+body.shape-scroll button{border-radius:3px;border-style:double;border-width:3px}
+body.shape-scroll :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:2px;border-width:0 0 1px 0;background:transparent}
+body.shape-scroll .frame{border-radius:4px 4px 26px 26px / 4px 4px 14px 14px;box-shadow:inset 0 22px 18px -18px rgba(0,0,0,.4),inset 0 -22px 18px -18px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.3)!important}
+.shape-prev-scroll .sp-box{border-radius:3px 3px 14px 14px / 3px 3px 8px 8px;border-width:1px;box-shadow:inset 0 10px 10px -10px rgba(0,0,0,.35),inset 0 -10px 10px -10px rgba(0,0,0,.35)}
+.shape-prev-scroll .sp-btn{border-radius:3px;border-style:double;border-width:3px}
+body.shape-stone :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:4px;border:3px outset color-mix(in srgb,var(--d) 70%,#888)!important;background:linear-gradient(160deg,color-mix(in srgb,var(--bg) 85%,#999),var(--bg))!important}
+body.shape-stone button{border:3px outset color-mix(in srgb,var(--d) 70%,#888);border-radius:3px;text-shadow:0 1px 0 rgba(0,0,0,.6)}
+body.shape-stone :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:2px inset color-mix(in srgb,var(--d) 70%,#888);border-radius:2px}
+body.shape-stone .frame{border:6px ridge color-mix(in srgb,var(--d) 60%,#999)!important;border-radius:6px}
+.shape-prev-stone .sp-box{border-radius:4px;border:3px outset color-mix(in srgb,var(--d) 70%,#888)!important;background:linear-gradient(160deg,color-mix(in srgb,var(--bg) 85%,#999),var(--bg))!important}
+.shape-prev-stone .sp-btn{border:3px outset color-mix(in srgb,var(--d) 70%,#888);border-radius:3px;text-shadow:0 1px 0 rgba(0,0,0,.6)}
+body.shape-metal :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:4px;border:2px solid color-mix(in srgb,var(--p) 40%,#999)!important;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 80%,#bbb),var(--bg) 45%,color-mix(in srgb,var(--bg) 85%,#000))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 6px rgba(0,0,0,.4)}
+body.shape-metal button{border:2px solid color-mix(in srgb,var(--p) 50%,#aaa);border-radius:3px;background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(0,0,0,.15));text-shadow:0 1px 0 rgba(0,0,0,.6)}
+body.shape-metal :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:2px inset #777;border-radius:2px}
+body.shape-metal .frame{border:5px solid color-mix(in srgb,var(--p) 40%,#999)!important;border-radius:6px;box-shadow:inset 0 0 0 2px rgba(0,0,0,.5),0 12px 30px rgba(0,0,0,.5)!important}
+.shape-prev-metal .sp-box{border-radius:4px;border:2px solid color-mix(in srgb,var(--p) 40%,#999)!important;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 80%,#bbb),var(--bg) 45%,color-mix(in srgb,var(--bg) 85%,#000))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 6px rgba(0,0,0,.4)}
+.shape-prev-metal .sp-btn{border:2px solid color-mix(in srgb,var(--p) 50%,#aaa);border-radius:3px;background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(0,0,0,.15));text-shadow:0 1px 0 rgba(0,0,0,.6)}
+body.shape-angled :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:0;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+body.shape-angled button{border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+body.shape-angled :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:0;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
+body.shape-angled .frame{border-radius:0;clip-path:polygon(24px 0,100% 0,100% calc(100% - 24px),calc(100% - 24px) 100%,0 100%,0 24px)}
+.shape-prev-angled .sp-box{border-radius:0;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+.shape-prev-angled .sp-btn{border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+body.shape-comic :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:3px solid var(--ink-strong)!important;border-radius:4px 14px 6px 12px;box-shadow:4px 4px 0 var(--ink-strong)}
+body.shape-comic button{border:3px solid var(--ink-strong);border-radius:6px 12px 5px 10px;transform:rotate(-1deg);font-weight:900;box-shadow:3px 3px 0 var(--ink-strong)}
+body.shape-comic :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:2px solid var(--ink-strong);border-radius:4px}
+body.shape-comic .frame{border:4px solid var(--ink-strong)!important;border-radius:10px 26px 12px 22px;box-shadow:8px 8px 0 var(--ink-strong)!important}
+.shape-prev-comic .sp-box{border:3px solid var(--ink-strong)!important;border-radius:4px 14px 6px 12px;box-shadow:4px 4px 0 var(--ink-strong)}
+.shape-prev-comic .sp-btn{border:3px solid var(--ink-strong);border-radius:6px 12px 5px 10px;transform:rotate(-1deg);font-weight:900;box-shadow:3px 3px 0 var(--ink-strong)}
+body.shape-sketch :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:255px 15px 225px 15px/15px 225px 15px 255px;border-width:2px}
+body.shape-sketch button{border-radius:255px 15px 225px 15px/15px 225px 15px 255px;border-width:2px}
+body.shape-sketch :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:120px 10px 110px 10px/10px 110px 10px 120px}
+body.shape-sketch .frame{border-radius:255px 25px 225px 25px/25px 225px 25px 255px;border-width:3px}
+.shape-prev-sketch .sp-box{border-radius:255px 15px 225px 15px/15px 225px 15px 255px;border-width:2px}
+.shape-prev-sketch .sp-btn{border-radius:255px 15px 225px 15px/15px 225px 15px 255px;border-width:2px}
+body.shape-flat :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:0!important;box-shadow:none!important;border-radius:0;background:color-mix(in srgb,var(--p) 9%,var(--bg))!important}
+body.shape-flat button{border:0;box-shadow:none;background:color-mix(in srgb,var(--p) 22%,var(--bg));border-radius:0}
+body.shape-flat :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:0;border-radius:0;background:color-mix(in srgb,var(--p) 8%,var(--bg))}
+body.shape-flat .frame{border:0!important;box-shadow:none!important;border-radius:0}
+.shape-prev-flat .sp-box{border:0!important;box-shadow:none!important;border-radius:0;background:color-mix(in srgb,var(--p) 9%,var(--bg))!important}
+.shape-prev-flat .sp-btn{border:0;box-shadow:none;background:color-mix(in srgb,var(--p) 22%,var(--bg));border-radius:0}
+body.shape-elevated :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:0!important;border-radius:12px;box-shadow:0 10px 24px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.25)}
+body.shape-elevated button{border:0;border-radius:10px;box-shadow:0 4px 10px rgba(0,0,0,.35)}
+body.shape-elevated :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:0;border-radius:8px;box-shadow:inset 0 1px 3px rgba(0,0,0,.3)}
+body.shape-elevated .frame{border:0!important;border-radius:16px;box-shadow:0 30px 60px rgba(0,0,0,.5),0 8px 20px rgba(0,0,0,.35)!important}
+.shape-prev-elevated .sp-box{border:0!important;border-radius:12px;box-shadow:0 10px 24px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.25)}
+.shape-prev-elevated .sp-btn{border:0;border-radius:10px;box-shadow:0 4px 10px rgba(0,0,0,.35)}
+body.shape-outline :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){background:transparent!important;border-width:1px;box-shadow:none;border-radius:6px}
+body.shape-outline button{background:transparent!important;border-width:1px;box-shadow:none}
+body.shape-outline :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){background:transparent;border-width:1px}
+body.shape-outline .frame{background:transparent!important;border-width:1px;box-shadow:none!important}
+.shape-prev-outline .sp-box{background:transparent!important;border-width:1px;box-shadow:none;border-radius:6px}
+.shape-prev-outline .sp-btn{background:transparent!important;border-width:1px;box-shadow:none}
+body.shape-cottagecore :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:2px dashed color-mix(in srgb,var(--s) 70%,var(--bg))!important;border-radius:18px;background:color-mix(in srgb,var(--bg) 88%,#fff)!important;box-shadow:0 0 0 4px color-mix(in srgb,var(--bg) 92%,#fff),0 4px 10px rgba(80,50,20,.15)}
+body.shape-cottagecore button{border:2px dashed color-mix(in srgb,var(--s) 70%,var(--bg));border-radius:999px;padding:6px 16px;font-family:var(--ui);text-transform:none;letter-spacing:.02em}
+body.shape-cottagecore :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:1px solid color-mix(in srgb,var(--s) 50%,var(--bg));border-radius:12px}
+body.shape-cottagecore .frame{border:3px dashed color-mix(in srgb,var(--s) 70%,var(--bg))!important;border-radius:30px;box-shadow:0 0 0 8px color-mix(in srgb,var(--bg) 90%,#fff),0 12px 30px rgba(80,50,20,.2)!important}
+.shape-prev-cottagecore .sp-box{border:2px dashed color-mix(in srgb,var(--s) 70%,var(--bg))!important;border-radius:18px;background:color-mix(in srgb,var(--bg) 88%,#fff)!important;box-shadow:0 0 0 4px color-mix(in srgb,var(--bg) 92%,#fff),0 4px 10px rgba(80,50,20,.15)}
+.shape-prev-cottagecore .sp-btn{border:2px dashed color-mix(in srgb,var(--s) 70%,var(--bg));border-radius:999px;padding:6px 16px;font-family:var(--ui);text-transform:none;letter-spacing:.02em}
+body.shape-stained :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border:4px solid #1a1410!important;border-radius:16px 16px 4px 4px;background:linear-gradient(135deg,color-mix(in srgb,var(--p) 22%,var(--bg)),color-mix(in srgb,var(--s) 22%,var(--bg)))!important}
+body.shape-stained button{border:3px solid #1a1410;border-radius:12px 12px 3px 3px;background:linear-gradient(135deg,color-mix(in srgb,var(--p) 35%,transparent),color-mix(in srgb,var(--t) 25%,transparent))}
+body.shape-stained :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border:3px solid #1a1410;border-radius:4px}
+body.shape-stained .frame{border:8px solid #1a1410!important;border-radius:60px 60px 6px 6px}
+.shape-prev-stained .sp-box{border:4px solid #1a1410!important;border-radius:16px 16px 4px 4px;background:linear-gradient(135deg,color-mix(in srgb,var(--p) 22%,var(--bg)),color-mix(in srgb,var(--s) 22%,var(--bg)))!important}
+.shape-prev-stained .sp-btn{border:3px solid #1a1410;border-radius:12px 12px 3px 3px;background:linear-gradient(135deg,color-mix(in srgb,var(--p) 35%,transparent),color-mix(in srgb,var(--t) 25%,transparent))}
+body.shape-terminal :is(.card,.sheet .box,.item,.msg,.wallet,.abil,.tile,.folder,.init-row,.pick){border-radius:0;border-width:1px;font-family:"Share Tech Mono","Courier New",monospace}
+body.shape-terminal button{border-radius:0;font-family:"Share Tech Mono","Courier New",monospace;text-transform:uppercase}
+body.shape-terminal :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea){border-radius:0;font-family:"Share Tech Mono","Courier New",monospace}
+body.shape-terminal .frame{border-radius:0;border-width:2px}
+.shape-prev-terminal .sp-box{border-radius:0;border-width:1px;font-family:"Share Tech Mono","Courier New",monospace}
+.shape-prev-terminal .sp-btn{border-radius:0;font-family:"Share Tech Mono","Courier New",monospace;text-transform:uppercase}
+body.shape-terminal{--ui:"Share Tech Mono","Courier New",monospace;--display:"Share Tech Mono","Courier New",monospace}
+body.shape-terminal::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;background:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px)}
+body.shape-cottagecore .section-h::before,body.shape-cottagecore .card h2::before{content:"✿ "!important} body.shape-cottagecore .modal h2::before{content:"❀ "}
+body.shape-pixel{image-rendering:pixelated} body.shape-pixel h1,body.shape-pixel h2,body.shape-pixel .logo{font-family:"Press Start 2P",monospace;font-size:.9em}
+body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
+.pickgrid.shapes{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))} .shapecard{align-items:center;gap:12px;min-height:74px} .shapecard small{color:var(--dim)}
+.sp-demo{width:86px;flex:none} .sp-box{display:flex;align-items:center;justify-content:center;height:52px;border:2px solid var(--p);background:color-mix(in srgb,var(--p) 8%,var(--bg))} .sp-btn{font-style:normal;font-size:.7rem;padding:2px 8px;border:1px solid var(--p);color:var(--p);display:inline-block}
+
 </style>
 </head>
 <body>
@@ -2872,13 +3022,22 @@ window.peerReady = new Promise(function (resolve) {
   const DICE_COLORS = [['gold', '#e8b923'], ['ruby', '#e0115f'], ['sapphire', '#2f6fde'], ['emerald', '#2eb872'], ['amethyst', '#9b59d0'], ['pearl', '#f2efe6'], ['obsidian', '#3a3a44'], ['copper', '#c87533'], ['teal', '#1fb5ad'], ['rose', '#ff7aa8']];
   const DICE = []; for (const f of DICE_FINISH) for (const [cn, cc] of DICE_COLORS) DICE.push([f + '-' + cn, f[0].toUpperCase() + f.slice(1) + ' ' + cn, cc]);
 
+  // overall shape & style of the whole interface: 24 choices (smooth to chunky to pixel…)
+  const SHAPES = [['classic', 'Classic', 'Balanced borders and corners'], ['smooth', 'Smooth', 'Soft rounded corners, gentle shadows'], ['chunky', 'Chunky', 'Thick borders, big buttons, heavy type'],
+    ['sharp', 'Sharp', 'Hard square corners, thin lines'], ['bubbly', 'Bubbly', 'Round pill shapes everywhere'], ['minimal', 'Minimal', 'No boxes, just space and text'],
+    ['compact', 'Compact', 'Tight spacing, more on screen'], ['spacious', 'Spacious', 'Roomy spacing, larger touch targets'], ['brutalist', 'Brutalist', 'Black outlines and hard offset shadows'],
+    ['glass', 'Glass', 'Frosted see-through panels'], ['neumorph', 'Soft clay', 'Raised, pillowy surfaces'], ['pixel', 'Pixel 8-bit', 'Stepped pixel borders, retro type'],
+    ['scroll', 'Parchment scroll', 'Rolled-paper panels with curled edges'], ['stone', 'Stone tablet', 'Carved, bevelled slabs'], ['metal', 'Forged metal', 'Riveted plates and engraved edges'],
+    ['angled', 'Angled', 'Clipped diagonal corners'], ['comic', 'Comic book', 'Bold ink outlines, tilted buttons'], ['sketch', 'Hand-drawn', 'Wobbly sketched outlines'],
+    ['flat', 'Flat', 'No shadows or borders, solid colour blocks'], ['elevated', 'Elevated', 'Floating cards with deep shadows'], ['outline', 'Outline only', 'Clean thin outlines, no fills'],
+    ['cottagecore', 'Cottagecore', 'Soft florals, stitched edges, rounded and cosy'], ['stained', 'Stained glass', 'Dark lead lines and jewel-tone panels'], ['terminal', 'Terminal', 'Monospace, square, scanline vibe']];
   // presets: 10 signature looks + 22 colour families × 5 moods = 120
   const MOODS = {
-    dungeon: { label: 'Dungeon', ui: 'Alegreya', head: 'Cinzel', pat: 'tex-stone', frame: 'solid-2-brackets', btn: 'outline-4', ring: 'solid-4', dice: 'glow', glow: 35, radius: 4, dark: true },
-    parchment: { label: 'Parchment', ui: 'EB Garamond', head: 'IM Fell English SC', pat: 'tex-parchment', frame: 'double-4-none', btn: 'stamp-2', ring: 'gold-5', dice: 'ink', glow: 0, radius: 2, dark: false },
-    arcane: { label: 'Arcane', ui: 'Philosopher', head: 'Cinzel Decorative', pat: 'dots-24', frame: 'glow-2-diamonds', btn: 'glass-12', ring: 'glow-5', dice: 'gem', glow: 80, radius: 10, dark: true },
-    feywild: { label: 'Feywild', ui: 'Quicksand', head: 'Macondo', pat: 'scales-32', frame: 'dotted-2-studs', btn: 'soft-999', ring: 'dotted-6', dice: 'rainbow', glow: 45, radius: 16, dark: true },
-    ironclad: { label: 'Ironclad', ui: 'Barlow', head: 'Grenze Gotisch', pat: 'bricks-40', frame: 'ridge-4-studs', btn: 'bevel-0', ring: 'silver-6', dice: 'metal', glow: 10, radius: 0, dark: true }
+    dungeon: { label: 'Dungeon', ui: 'Alegreya', head: 'Cinzel', pat: 'tex-stone', frame: 'solid-2-brackets', btn: 'outline-4', ring: 'solid-4', dice: 'glow', glow: 35, radius: 4, dark: true, shape: 'stone' },
+    parchment: { label: 'Parchment', ui: 'EB Garamond', head: 'IM Fell English SC', pat: 'tex-parchment', frame: 'double-4-none', btn: 'stamp-2', ring: 'gold-5', dice: 'ink', glow: 0, radius: 2, dark: false, shape: 'scroll' },
+    arcane: { label: 'Arcane', ui: 'Philosopher', head: 'Cinzel Decorative', pat: 'dots-24', frame: 'glow-2-diamonds', btn: 'glass-12', ring: 'glow-5', dice: 'gem', glow: 80, radius: 10, dark: true, shape: 'glass' },
+    feywild: { label: 'Feywild', ui: 'Quicksand', head: 'Macondo', pat: 'scales-32', frame: 'dotted-2-studs', btn: 'soft-999', ring: 'dotted-6', dice: 'rainbow', glow: 45, radius: 16, dark: true, shape: 'bubbly' },
+    ironclad: { label: 'Ironclad', ui: 'Barlow', head: 'Grenze Gotisch', pat: 'bricks-40', frame: 'ridge-4-studs', btn: 'bevel-0', ring: 'silver-6', dice: 'metal', glow: 10, radius: 0, dark: true, shape: 'metal' }
   };
   const FAMILIES = [['Crimson', 350], ['Ember', 15], ['Amber', 35], ['Gold', 46], ['Moss', 75], ['Emerald', 140], ['Jade', 160], ['Teal', 178], ['Frost', 195], ['Azure', 210], ['Sapphire', 225], ['Indigo', 245],
     ['Amethyst', 270], ['Violet', 285], ['Orchid', 305], ['Rose', 330], ['Coral', 8], ['Copper', 25], ['Bronze', 40], ['Bone', 45], ['Silver', 220], ['Obsidian', 260]];
@@ -2901,9 +3060,12 @@ window.peerReady = new Promise(function (resolve) {
     PRESETS[fam.toLowerCase() + '-' + mk] = { label: fam + ' ' + md.label,
       p: light ? hsl(hue, Math.min(sat + 5, 80), 28) : hsl(hue, sat, fam === 'Obsidian' ? 75 : 62), s: hsl((hue + 150) % 360, light ? 45 : sat, light ? 32 : 60), t: hsl((hue + 40) % 360, light ? 60 : 90, light ? 35 : 72),
       d: light ? hsl(hue, 25, 75) : hsl(hue, Math.max(10, sat - 30), 18), bg: light ? hsl(hue, 30, 91) : hsl(hue, Math.max(8, sat - 40), fam === 'Obsidian' ? 4 : 7), light,
-      ui: md.ui, head: md.head, pat: md.pat, frame: md.frame, btn: md.btn, ring: md.ring, dice: md.dice + '-' + DICE_COLORS[FAMILIES.findIndex(f => f[0] === fam) % DICE_COLORS.length][0], glow: md.glow, radius: md.radius };
+      ui: md.ui, head: md.head, pat: md.pat, frame: md.frame, btn: md.btn, ring: md.ring, shape: md.shape, dice: md.dice + '-' + DICE_COLORS[FAMILIES.findIndex(f => f[0] === fam) % DICE_COLORS.length][0], glow: md.glow, radius: md.radius };
   }
   PRESETS['classic-tome'].ui = 'Libre Baskerville';
+  PRESETS['cottagecore'] = { label: 'Cottagecore Meadow', p: '#6b4f3a', s: '#7a9a5b', t: '#d98c8c', d: '#d9cbb0', bg: '#f6efe0', light: true, ui: 'Lora', head: 'Dancing Script', pat: 'tex-linen', frame: 'dashed-2-studs', btn: 'soft-999', ring: 'dotted-5', dice: 'bone-rose', glow: 0, radius: 18, shape: 'cottagecore', patA: 18 };
+  PRESETS['cottage-dusk'] = { label: 'Cottagecore Dusk', p: '#e9d8b8', s: '#a7c48b', t: '#f2a7a7', d: '#4a3a2c', bg: '#2a2119', ui: 'Lora', head: 'Dancing Script', pat: 'tex-linen', frame: 'dashed-2-studs', btn: 'soft-999', ring: 'dotted-5', dice: 'bone-rose', glow: 15, radius: 18, shape: 'cottagecore', patA: 10 };
+  for (const [k, sh] of [['classic-tome', 'scroll'], ['dragons-hoard', 'metal'], ['underdark', 'glass'], ['elven-court', 'smooth'], ['nine-hells', 'angled'], ['celestial', 'elevated'], ['necromancer', 'sharp'], ['druid-grove', 'cottagecore'], ['dwarven-forge', 'chunky'], ['pirate-seas', 'sketch']]) PRESETS[k].shape = sh;
   const SET_DEFAULT = { preset: 'classic-tome', look: null, fontSize: 16, side: 400, followDM: true, crt: false, motion: true, showNpcHp: false };
   let settings = Object.assign({}, SET_DEFAULT, LS.get('tf-settings', {}));
   settings.look = Object.assign({}, PRESETS[settings.preset] || PRESETS['classic-tome'], settings.look || {});
@@ -2933,7 +3095,9 @@ window.peerReady = new Promise(function (resolve) {
     const [bs, br] = String(L.btn || 'outline-4').split('-'); r.setProperty('--btn-r', (Number(br) || 0) + 'px');
     const dc = DICE.find(x => x[0] === L.dice) || DICE[0]; r.setProperty('--dice', dc[2]);
     const b = document.body.classList;
-    for (const c of [...b]) if (/^(corner|fstyle|btn|dice)-/.test(c)) b.remove(c);
+    for (const c of [...b]) if (/^(corner|fstyle|btn|dice|shape)-/.test(c)) b.remove(c);
+    b.add('shape-' + (SHAPES.some(x => x[0] === L.shape) ? L.shape : 'classic'));
+    if (L.shape === 'pixel') loadFont('Press Start 2P'); if (L.shape === 'terminal') loadFont('Share Tech Mono');
     b.add('corner-' + (fc || 'none'), 'fstyle-' + fs, 'btn-' + bs, 'dice-' + String(L.dice || 'plain').split('-')[0]);
     b.toggle('light', light); b.toggle('crt', !!settings.crt); b.toggle('no-motion', settings.motion === false); b.toggle('no-glow', (L.glow ?? 30) === 0);
     const mc = document.querySelector('meta[name=theme-color]'); if (mc) mc.setAttribute('content', TH.bg);
@@ -2960,7 +3124,7 @@ window.peerReady = new Promise(function (resolve) {
   function openSettings(tab) {
     tab = tab || settingsTab; settingsTab = tab;
     const m = modal('Customise the look', true); m.classList.add('frame', 'settings');
-    const tabs = ['Presets', 'Colours', 'Fonts', 'Background', 'Frames', 'Buttons', 'Tokens', 'Dice', 'Display'];
+    const tabs = ['Presets', 'Shape & style', 'Colours', 'Fonts', 'Background', 'Frames', 'Buttons', 'Tokens', 'Dice', 'Display'];
     m.append(el('div', { class: 'stabs' }, ...tabs.map(t => el('button', { class: t === tab ? 'on' : '', text: t, onclick: () => openSettings(t) }))));
     const L = settings.look; const again = () => openSettings(tab);
     const search = (ph, items, render) => {
@@ -2980,6 +3144,10 @@ window.peerReady = new Promise(function (resolve) {
         return el('button', { class: 'tcard' + (settings.preset === k ? ' on' : ''), style: 'color:' + t.p + ';border-color:' + hexA(t.p, settings.preset === k ? 1 : 0.4) + ';background:' + t.bg + ';font-family:' + fontStack(t.head), onclick: () => { settings.preset = k; settings.look = Object.assign({}, t); settings.followDM = false; saveSettings(); applyTheme(); again(); } },
           t.label, el('div', { class: 'sw' }, ...[t.p, t.s, t.t, t.d].map(c => el('i', { style: 'background:' + c }))));
       }));
+    } else if (tab === 'Shape & style') {
+      m.append(el('p', { class: 'dim', text: 'Changes the shape of the whole interface: corners, borders, spacing, shadows and buttons. Your colours and fonts stay.' }),
+        el('div', { class: 'pickgrid shapes' }, ...SHAPES.map(([k, label, desc]) => el('button', { class: 'pick shapecard shape-prev-' + k + ((L.shape || 'classic') === k ? ' on' : ''), onclick: () => { setLook({ shape: k }); again(); } },
+          el('span', { class: 'sp-demo' }, el('i', { class: 'sp-box' }, el('i', { class: 'sp-btn', text: 'Roll' }))), el('span', null, el('b', { text: label }), el('br'), el('small', { text: desc }))))));
     } else if (tab === 'Colours') {
       const slots = [['p', 'Main colour (text, borders)'], ['s', 'Second colour (buttons, highlights)'], ['t', 'Accent (criticals, gold)'], ['bg', 'Background'], ['d', 'Dim colour (bars, empty boxes)']];
       for (const [k, label] of slots) m.append(el('div', { class: 'colslot' }, el('div', { class: 'row' }, el('b', { class: 'grow', text: label }), el('input', { type: 'color', value: L[k], oninput: e => { setLook({ [k]: e.target.value }); } }), el('span', { class: 'mono dim', text: L[k] })),

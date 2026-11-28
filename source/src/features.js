@@ -66,13 +66,22 @@
   const DICE_COLORS = [['gold', '#e8b923'], ['ruby', '#e0115f'], ['sapphire', '#2f6fde'], ['emerald', '#2eb872'], ['amethyst', '#9b59d0'], ['pearl', '#f2efe6'], ['obsidian', '#3a3a44'], ['copper', '#c87533'], ['teal', '#1fb5ad'], ['rose', '#ff7aa8']];
   const DICE = []; for (const f of DICE_FINISH) for (const [cn, cc] of DICE_COLORS) DICE.push([f + '-' + cn, f[0].toUpperCase() + f.slice(1) + ' ' + cn, cc]);
 
+  // overall shape & style of the whole interface: 24 choices (smooth to chunky to pixel…)
+  const SHAPES = [['classic', 'Classic', 'Balanced borders and corners'], ['smooth', 'Smooth', 'Soft rounded corners, gentle shadows'], ['chunky', 'Chunky', 'Thick borders, big buttons, heavy type'],
+    ['sharp', 'Sharp', 'Hard square corners, thin lines'], ['bubbly', 'Bubbly', 'Round pill shapes everywhere'], ['minimal', 'Minimal', 'No boxes, just space and text'],
+    ['compact', 'Compact', 'Tight spacing, more on screen'], ['spacious', 'Spacious', 'Roomy spacing, larger touch targets'], ['brutalist', 'Brutalist', 'Black outlines and hard offset shadows'],
+    ['glass', 'Glass', 'Frosted see-through panels'], ['neumorph', 'Soft clay', 'Raised, pillowy surfaces'], ['pixel', 'Pixel 8-bit', 'Stepped pixel borders, retro type'],
+    ['scroll', 'Parchment scroll', 'Rolled-paper panels with curled edges'], ['stone', 'Stone tablet', 'Carved, bevelled slabs'], ['metal', 'Forged metal', 'Riveted plates and engraved edges'],
+    ['angled', 'Angled', 'Clipped diagonal corners'], ['comic', 'Comic book', 'Bold ink outlines, tilted buttons'], ['sketch', 'Hand-drawn', 'Wobbly sketched outlines'],
+    ['flat', 'Flat', 'No shadows or borders, solid colour blocks'], ['elevated', 'Elevated', 'Floating cards with deep shadows'], ['outline', 'Outline only', 'Clean thin outlines, no fills'],
+    ['cottagecore', 'Cottagecore', 'Soft florals, stitched edges, rounded and cosy'], ['stained', 'Stained glass', 'Dark lead lines and jewel-tone panels'], ['terminal', 'Terminal', 'Monospace, square, scanline vibe']];
   // presets: 10 signature looks + 22 colour families × 5 moods = 120
   const MOODS = {
-    dungeon: { label: 'Dungeon', ui: 'Alegreya', head: 'Cinzel', pat: 'tex-stone', frame: 'solid-2-brackets', btn: 'outline-4', ring: 'solid-4', dice: 'glow', glow: 35, radius: 4, dark: true },
-    parchment: { label: 'Parchment', ui: 'EB Garamond', head: 'IM Fell English SC', pat: 'tex-parchment', frame: 'double-4-none', btn: 'stamp-2', ring: 'gold-5', dice: 'ink', glow: 0, radius: 2, dark: false },
-    arcane: { label: 'Arcane', ui: 'Philosopher', head: 'Cinzel Decorative', pat: 'dots-24', frame: 'glow-2-diamonds', btn: 'glass-12', ring: 'glow-5', dice: 'gem', glow: 80, radius: 10, dark: true },
-    feywild: { label: 'Feywild', ui: 'Quicksand', head: 'Macondo', pat: 'scales-32', frame: 'dotted-2-studs', btn: 'soft-999', ring: 'dotted-6', dice: 'rainbow', glow: 45, radius: 16, dark: true },
-    ironclad: { label: 'Ironclad', ui: 'Barlow', head: 'Grenze Gotisch', pat: 'bricks-40', frame: 'ridge-4-studs', btn: 'bevel-0', ring: 'silver-6', dice: 'metal', glow: 10, radius: 0, dark: true }
+    dungeon: { label: 'Dungeon', ui: 'Alegreya', head: 'Cinzel', pat: 'tex-stone', frame: 'solid-2-brackets', btn: 'outline-4', ring: 'solid-4', dice: 'glow', glow: 35, radius: 4, dark: true, shape: 'stone' },
+    parchment: { label: 'Parchment', ui: 'EB Garamond', head: 'IM Fell English SC', pat: 'tex-parchment', frame: 'double-4-none', btn: 'stamp-2', ring: 'gold-5', dice: 'ink', glow: 0, radius: 2, dark: false, shape: 'scroll' },
+    arcane: { label: 'Arcane', ui: 'Philosopher', head: 'Cinzel Decorative', pat: 'dots-24', frame: 'glow-2-diamonds', btn: 'glass-12', ring: 'glow-5', dice: 'gem', glow: 80, radius: 10, dark: true, shape: 'glass' },
+    feywild: { label: 'Feywild', ui: 'Quicksand', head: 'Macondo', pat: 'scales-32', frame: 'dotted-2-studs', btn: 'soft-999', ring: 'dotted-6', dice: 'rainbow', glow: 45, radius: 16, dark: true, shape: 'bubbly' },
+    ironclad: { label: 'Ironclad', ui: 'Barlow', head: 'Grenze Gotisch', pat: 'bricks-40', frame: 'ridge-4-studs', btn: 'bevel-0', ring: 'silver-6', dice: 'metal', glow: 10, radius: 0, dark: true, shape: 'metal' }
   };
   const FAMILIES = [['Crimson', 350], ['Ember', 15], ['Amber', 35], ['Gold', 46], ['Moss', 75], ['Emerald', 140], ['Jade', 160], ['Teal', 178], ['Frost', 195], ['Azure', 210], ['Sapphire', 225], ['Indigo', 245],
     ['Amethyst', 270], ['Violet', 285], ['Orchid', 305], ['Rose', 330], ['Coral', 8], ['Copper', 25], ['Bronze', 40], ['Bone', 45], ['Silver', 220], ['Obsidian', 260]];
@@ -95,9 +104,12 @@
     PRESETS[fam.toLowerCase() + '-' + mk] = { label: fam + ' ' + md.label,
       p: light ? hsl(hue, Math.min(sat + 5, 80), 28) : hsl(hue, sat, fam === 'Obsidian' ? 75 : 62), s: hsl((hue + 150) % 360, light ? 45 : sat, light ? 32 : 60), t: hsl((hue + 40) % 360, light ? 60 : 90, light ? 35 : 72),
       d: light ? hsl(hue, 25, 75) : hsl(hue, Math.max(10, sat - 30), 18), bg: light ? hsl(hue, 30, 91) : hsl(hue, Math.max(8, sat - 40), fam === 'Obsidian' ? 4 : 7), light,
-      ui: md.ui, head: md.head, pat: md.pat, frame: md.frame, btn: md.btn, ring: md.ring, dice: md.dice + '-' + DICE_COLORS[FAMILIES.findIndex(f => f[0] === fam) % DICE_COLORS.length][0], glow: md.glow, radius: md.radius };
+      ui: md.ui, head: md.head, pat: md.pat, frame: md.frame, btn: md.btn, ring: md.ring, shape: md.shape, dice: md.dice + '-' + DICE_COLORS[FAMILIES.findIndex(f => f[0] === fam) % DICE_COLORS.length][0], glow: md.glow, radius: md.radius };
   }
   PRESETS['classic-tome'].ui = 'Libre Baskerville';
+  PRESETS['cottagecore'] = { label: 'Cottagecore Meadow', p: '#6b4f3a', s: '#7a9a5b', t: '#d98c8c', d: '#d9cbb0', bg: '#f6efe0', light: true, ui: 'Lora', head: 'Dancing Script', pat: 'tex-linen', frame: 'dashed-2-studs', btn: 'soft-999', ring: 'dotted-5', dice: 'bone-rose', glow: 0, radius: 18, shape: 'cottagecore', patA: 18 };
+  PRESETS['cottage-dusk'] = { label: 'Cottagecore Dusk', p: '#e9d8b8', s: '#a7c48b', t: '#f2a7a7', d: '#4a3a2c', bg: '#2a2119', ui: 'Lora', head: 'Dancing Script', pat: 'tex-linen', frame: 'dashed-2-studs', btn: 'soft-999', ring: 'dotted-5', dice: 'bone-rose', glow: 15, radius: 18, shape: 'cottagecore', patA: 10 };
+  for (const [k, sh] of [['classic-tome', 'scroll'], ['dragons-hoard', 'metal'], ['underdark', 'glass'], ['elven-court', 'smooth'], ['nine-hells', 'angled'], ['celestial', 'elevated'], ['necromancer', 'sharp'], ['druid-grove', 'cottagecore'], ['dwarven-forge', 'chunky'], ['pirate-seas', 'sketch']]) PRESETS[k].shape = sh;
   const SET_DEFAULT = { preset: 'classic-tome', look: null, fontSize: 16, side: 400, followDM: true, crt: false, motion: true, showNpcHp: false };
   let settings = Object.assign({}, SET_DEFAULT, LS.get('tf-settings', {}));
   settings.look = Object.assign({}, PRESETS[settings.preset] || PRESETS['classic-tome'], settings.look || {});
@@ -127,7 +139,9 @@
     const [bs, br] = String(L.btn || 'outline-4').split('-'); r.setProperty('--btn-r', (Number(br) || 0) + 'px');
     const dc = DICE.find(x => x[0] === L.dice) || DICE[0]; r.setProperty('--dice', dc[2]);
     const b = document.body.classList;
-    for (const c of [...b]) if (/^(corner|fstyle|btn|dice)-/.test(c)) b.remove(c);
+    for (const c of [...b]) if (/^(corner|fstyle|btn|dice|shape)-/.test(c)) b.remove(c);
+    b.add('shape-' + (SHAPES.some(x => x[0] === L.shape) ? L.shape : 'classic'));
+    if (L.shape === 'pixel') loadFont('Press Start 2P'); if (L.shape === 'terminal') loadFont('Share Tech Mono');
     b.add('corner-' + (fc || 'none'), 'fstyle-' + fs, 'btn-' + bs, 'dice-' + String(L.dice || 'plain').split('-')[0]);
     b.toggle('light', light); b.toggle('crt', !!settings.crt); b.toggle('no-motion', settings.motion === false); b.toggle('no-glow', (L.glow ?? 30) === 0);
     const mc = document.querySelector('meta[name=theme-color]'); if (mc) mc.setAttribute('content', TH.bg);
@@ -154,7 +168,7 @@
   function openSettings(tab) {
     tab = tab || settingsTab; settingsTab = tab;
     const m = modal('Customise the look', true); m.classList.add('frame', 'settings');
-    const tabs = ['Presets', 'Colours', 'Fonts', 'Background', 'Frames', 'Buttons', 'Tokens', 'Dice', 'Display'];
+    const tabs = ['Presets', 'Shape & style', 'Colours', 'Fonts', 'Background', 'Frames', 'Buttons', 'Tokens', 'Dice', 'Display'];
     m.append(el('div', { class: 'stabs' }, ...tabs.map(t => el('button', { class: t === tab ? 'on' : '', text: t, onclick: () => openSettings(t) }))));
     const L = settings.look; const again = () => openSettings(tab);
     const search = (ph, items, render) => {
@@ -174,6 +188,10 @@
         return el('button', { class: 'tcard' + (settings.preset === k ? ' on' : ''), style: 'color:' + t.p + ';border-color:' + hexA(t.p, settings.preset === k ? 1 : 0.4) + ';background:' + t.bg + ';font-family:' + fontStack(t.head), onclick: () => { settings.preset = k; settings.look = Object.assign({}, t); settings.followDM = false; saveSettings(); applyTheme(); again(); } },
           t.label, el('div', { class: 'sw' }, ...[t.p, t.s, t.t, t.d].map(c => el('i', { style: 'background:' + c }))));
       }));
+    } else if (tab === 'Shape & style') {
+      m.append(el('p', { class: 'dim', text: 'Changes the shape of the whole interface: corners, borders, spacing, shadows and buttons. Your colours and fonts stay.' }),
+        el('div', { class: 'pickgrid shapes' }, ...SHAPES.map(([k, label, desc]) => el('button', { class: 'pick shapecard shape-prev-' + k + ((L.shape || 'classic') === k ? ' on' : ''), onclick: () => { setLook({ shape: k }); again(); } },
+          el('span', { class: 'sp-demo' }, el('i', { class: 'sp-box' }, el('i', { class: 'sp-btn', text: 'Roll' }))), el('span', null, el('b', { text: label }), el('br'), el('small', { text: desc }))))));
     } else if (tab === 'Colours') {
       const slots = [['p', 'Main colour (text, borders)'], ['s', 'Second colour (buttons, highlights)'], ['t', 'Accent (criticals, gold)'], ['bg', 'Background'], ['d', 'Dim colour (bars, empty boxes)']];
       for (const [k, label] of slots) m.append(el('div', { class: 'colslot' }, el('div', { class: 'row' }, el('b', { class: 'grow', text: label }), el('input', { type: 'color', value: L[k], oninput: e => { setLook({ [k]: e.target.value }); } }), el('span', { class: 'mono dim', text: L[k] })),

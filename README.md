@@ -40,7 +40,7 @@ These warnings show up because the app isn't signed by a paid developer account.
 - **Macros & toggles:** your own roll buttons (`1d20 + @DEX + @PB`) and on/off modifiers (Bless, Rage, Hunter's Mark, Sneak Attack…) that are added automatically.
 - **Monster library:** core-rules and homebrew monsters, filtered by CR, added and placed in one click.
 - **Music & sound, journal, initiative tracker, house rules:** all from Night City Table.
-- **Look:** 120 preset themes, plus a custom section with 100+ choices for every part: 150 fonts, 120 colour swatches per colour, 130 backgrounds, 120 frames, 108 button styles, 100 token rings and 120 dice styles.
+- **Look:** 122 preset themes (including Cottagecore), 24 overall shapes and styles (smooth, chunky, sharp, bubbly, pixel, glass, brutalist, cottagecore, stained glass…), plus a custom section with 100+ choices for every part: 150 fonts, 120 colour swatches per colour, 130 backgrounds, 120 frames, 108 button styles, 100 token rings and 120 dice styles.
 
 ## Updating
 
