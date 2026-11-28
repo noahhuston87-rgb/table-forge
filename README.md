@@ -1,0 +1,55 @@
+# Table Forge
+
+A free virtual tabletop for **Dungeons & Dragons 5th edition**. It works with both the **2014** and **2024** rules, and each game can switch between them. The DM hosts the game on their own computer, players join with a code, and nobody needs an account.
+
+## ⬇ Download
+
+**[Get the latest version here](https://github.com/noahhuston87-rgb/table-forge/releases/latest)**, then pick the file for your computer under **Assets**:
+
+| Your computer | File |
+|---|---|
+| Windows | `Table-Forge-Setup-….exe` |
+| Mac | `Table-Forge-…-Mac.dmg` |
+| Linux | `Table-Forge-…-Linux.AppImage` |
+
+**Windows:** if "Windows protected your PC" appears, click **More info → Run anyway**.
+**Mac:** drag the app into Applications. The first time you open it, go to **System Settings → Privacy & Security → Open Anyway**.
+
+These warnings show up because the app isn't signed by a paid developer account. It's the same app either way.
+
+**No install:** once the DM switches on web joining, players can also play in a browser at **https://noahhuston87-rgb.github.io/table-forge/**.
+
+## How to play
+
+- **DM:** open the app, type your name, pick the **2014** or **2024** rules, click **Create new game**, then **Invite players** and send them the message it gives you. Your app is the game server: keep it open while you play. Games are saved on your computer, and you can have as many as you like.
+- **Players:** open the app, type your name, paste the game code under **Join a game**, and click **Join**.
+
+## Core rules vs. homebrew
+
+- **Core rules (every game):** in the **Books** tab, click **Download the core rules** once. This gets the free D&D System Reference Document (SRD 5.1 for 2014, SRD 5.2 for 2024): spells, monsters, magic items, equipment, conditions, classes and more. It's kept on your computer and used in every game. You can also add your own PDF rulebooks; they work in every game too.
+- **Homebrew (one game only):** in the **Books** tab, click **Import homebrew** and paste a link from [The Homebrewery](https://homebrewery.naturalcrit.com) (like `https://homebrewery.naturalcrit.com/share/…`), or paste the text or load a file. Each game keeps its own homebrew, so every campaign can have its own world. Homebrew starts hidden; click 🔒 to share it with players. Monster stat blocks in it become ready-to-use monsters in the **Monster library**.
+- For a fully custom setting, the DM can switch the core rules off for that game.
+
+## What's in it
+
+- **Rules switch:** 2014 or 2024 rules per game, switchable at any time. Exhaustion, weapon mastery, concentration and the quick reference follow the chosen rules.
+- **Character sheets:** abilities, saves, skills (proficiency and expertise), AC, HP and temporary HP, death saves, exhaustion, inspiration, attacks, spell slots and spells, limited-use features, inventory and coins, short and long rests. Click anything to roll. NPC and monster sheets are DM-only.
+- **Dice:** `/r 1d20+5`, advantage and disadvantage (`2d20kh1`, `2d20kl1`), `4d6dl1`, secret rolls, natural 20 and natural 1 shown.
+- **Attacks on the map:** target a token, pick an attack, and the hit against AC, criticals, range and long range, cover, resistances, temporary HP, 0 HP, death saves and concentration checks are all handled.
+- **Maps & tokens:** upload a map or use a blank 5-foot grid. Tokens snap to the grid, show HP bars, conditions, facing and extra faces (Wild Shape, polymorph). Combat movement uses each creature's speed, with Dash.
+- **Macros & toggles:** your own roll buttons (`1d20 + @DEX + @PB`) and on/off modifiers (Bless, Rage, Hunter's Mark, Sneak Attack…) that are added automatically.
+- **Monster library:** core-rules and homebrew monsters, filtered by CR, added and placed in one click.
+- **Music & sound, journal, initiative tracker, house rules:** all from Night City Table.
+- **Look:** 120 preset themes, plus a custom section with 100+ choices for every part: 150 fonts, 120 colour swatches per colour, 130 backgrounds, 120 frames, 108 button styles, 100 token rings and 120 dice styles.
+
+## Updating
+
+When a new version is out, the app shows an **Update available** banner on its home screen. On Windows and Mac, click **Update now**: it downloads, installs and reopens by itself. On Linux, download the new file. Your games are kept.
+
+## For whoever changes the game
+
+The game's source code is in `source/` (see `source/README.md`). The built game page is in `app/`. The Windows and Mac app is written in **Rust** (Tauri, in `src-tauri/`). The Linux app uses Electron (`main.js`), because Linux's built-in web engine can't make the peer-to-peer connections the game uses. Every push to `main` builds new installers and publishes them as the latest release, and everyone's app then offers the update.
+
+## Credits
+
+Core rules content comes from the System Reference Document 5.1 and 5.2 by Wizards of the Coast LLC, licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/), via [dnd5eapi.co](https://www.dnd5eapi.co). Table Forge isn't affiliated with or endorsed by Wizards of the Coast. Homebrew belongs to its authors.

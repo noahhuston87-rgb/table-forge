@@ -1,0 +1,15 @@
+# Game source
+
+This is the readable source of the game page. `node build.js` turns it into `dist/table-forge/`
+(a single `index.html` plus icons and the PDF reader). Copy that folder's contents into `../app/` to ship it.
+
+| File | What it is |
+|---|---|
+| `src/core.js` | Game rules (no screen code): dice, D&D 5e maths for 2014 and 2024, attacks against AC, damage, movement, permissions, who-sees-what, Homebrewery and SRD parsing, safe markdown |
+| `src/app.js` | Screens, map, chat, character sheet, hosting/joining (peer-to-peer) |
+| `src/features.js` | Looks (120 presets and custom pieces), music and sound, journal, macros and toggles, damage, library (core rules, homebrew, books, quick reference), attacks, monster library |
+| `src/style.css` | The look (all colours, fonts, frames and patterns come from the chosen look) |
+| `src/vendor/` | pdf.js (Apache-2.0) for the book reader |
+
+Tests (need Node; the browser ones need Playwright + Chrome):
+`node test/core.test.js`, then serve `dist/table-forge` on port 8123 and run `node test/multiplayer.js`.

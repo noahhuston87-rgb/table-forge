@@ -1,0 +1,1375 @@
+  // ================= LOOK: 120 PRESET THEMES + CUSTOM (100+ choices for every piece) =================
+  // A "look" is every visual piece: colours, two fonts, background pattern, frames, buttons, token rings, dice, plus sliders.
+  const SYS_FONTS = ['System UI', 'Georgia', 'Palatino', 'Garamond', 'Times New Roman', 'Book Antiqua', 'Arial', 'Verdana', 'Trebuchet MS', 'Tahoma', 'Courier New', 'Lucida Console'];
+  const WEB_FONTS = ['Cinzel', 'Cinzel Decorative', 'MedievalSharp', 'Uncial Antiqua', 'Pirata One', 'IM Fell English', 'IM Fell English SC', 'IM Fell DW Pica', 'IM Fell Double Pica', 'Almendra', 'Almendra SC', 'Almendra Display',
+    'Metamorphous', 'Grenze Gotisch', 'Grenze', 'UnifrakturMaguntia', 'UnifrakturCook', 'Eagle Lake', 'Macondo', 'Macondo Swash Caps', 'Germania One', 'New Rocker', 'Fondamento', 'Berkshire Swash', 'Spectral', 'Spectral SC',
+    'EB Garamond', 'Cormorant Garamond', 'Cormorant SC', 'Crimson Text', 'Crimson Pro', 'Libre Baskerville', 'Lora', 'Merriweather', 'Playfair Display', 'Playfair Display SC', 'Philosopher', 'Marcellus', 'Marcellus SC', 'Cardo',
+    'Alegreya', 'Alegreya SC', 'Alegreya Sans', 'Vollkorn', 'Vollkorn SC', 'Gentium Book Plus', 'Old Standard TT', 'Sorts Mill Goudy', 'Bellefair', 'Della Respira', 'Rosarivo', 'Pinyon Script', 'Tangerine', 'Great Vibes',
+    'Dancing Script', 'Kaushan Script', 'Satisfy', 'Caveat', 'Patrick Hand', 'Kalam', 'Amatic SC', 'Special Elite', 'Share Tech Mono', 'VT323', 'Press Start 2P', 'Silkscreen', 'Orbitron', 'Audiowide', 'Bungee', 'Black Ops One',
+    'Creepster', 'Nosifer', 'Butcherman', 'Eater', 'Metal Mania', 'Jacques Francois Shadow', 'Inknut Antiqua', 'Rye', 'Smokum', 'Ewert', 'Sancreek', 'Diplomata SC', 'Federant', 'Romanesco', 'Ruthie', 'Aref Ruqaa',
+    'Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Nunito', 'Raleway', 'Oswald', 'Source Sans 3', 'PT Sans', 'PT Serif', 'Noto Serif', 'Noto Sans', 'Work Sans', 'Rubik', 'Karla', 'Barlow', 'Barlow Condensed',
+    'Fira Sans', 'Fira Code', 'JetBrains Mono', 'IBM Plex Sans', 'IBM Plex Serif', 'IBM Plex Mono', 'Space Grotesk', 'Space Mono', 'DM Sans', 'DM Serif Display', 'Manrope', 'Quicksand', 'Comfortaa', 'Josefin Sans', 'Josefin Slab',
+    'Exo 2', 'Titillium Web', 'Ubuntu', 'Cabin', 'Arvo', 'Bitter', 'Domine', 'Zilla Slab', 'Roboto Slab', 'Roboto Mono', 'Inconsolata', 'Courier Prime', 'Abril Fatface', 'Bebas Neue', 'Anton', 'Righteous', 'Lobster',
+    'Pacifico', 'Permanent Marker', 'Shadows Into Light', 'Indie Flower', 'Architects Daughter', 'Gloria Hallelujah', 'Rock Salt', 'Bangers', 'Luckiest Guy', 'Fredoka', 'Baloo 2', 'Lexend', 'Atkinson Hyperlegible'];
+  const FONTS = SYS_FONTS.concat(WEB_FONTS);
+  const fontStack = f => SYS_FONTS.includes(f) ? (f === 'System UI' ? "system-ui,'Segoe UI',Roboto,sans-serif" : "'" + f + "'," + (/Courier|Lucida/.test(f) ? 'monospace' : /Arial|Verdana|Trebuchet|Tahoma/.test(f) ? 'sans-serif' : 'serif')) : "'" + f + "',Georgia,serif";
+  const loadedFonts = new Set();
+  function loadFont(f) { if (!f || SYS_FONTS.includes(f) || loadedFonts.has(f)) return; loadedFonts.add(f); document.head.appendChild(el('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f).replace(/%20/g, '+') + '&display=swap' })); }
+  // 120 colour swatches: 12 hues × 10 shades
+  const SWATCHES = []; for (let h = 0; h < 12; h++) for (let l = 0; l < 10; l++) SWATCHES.push(hsl(h * 30, l < 5 ? 70 : 45, 8 + l * 9.5));
+  for (let i = 0; i < 12; i++) SWATCHES[i * 10 + 9] = hsl(i * 30, 15, 92);
+  function hsl(h, s, l) { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l); const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); }
+  // background patterns: 13 kinds × 9 sizes, plus 12 textures = 129
+  const PAT_KINDS = ['dots', 'grid', 'diagonal', 'crosshatch', 'checker', 'hstripes', 'vstripes', 'zigzag', 'diamonds', 'rings', 'scales', 'bricks', 'plaid'];
+  const PAT_SIZES = [8, 12, 16, 20, 24, 32, 40, 56, 72];
+  const TEXTURES = [['parchment', 0.9], ['vellum', 0.6], ['leather', 1.6], ['stone', 0.35], ['marble', 0.08], ['wood', 0.02], ['sand', 2.4], ['clouds', 0.012], ['smoke', 0.03], ['linen', 3.5], ['ash', 1.2], ['moss', 0.2]];
+  const PATTERNS = [['none', 'Plain']].concat(TEXTURES.map(([k]) => ['tex-' + k, k[0].toUpperCase() + k.slice(1) + ' texture'])).concat(...PAT_KINDS.map(k => PAT_SIZES.map(z => [k + '-' + z, k[0].toUpperCase() + k.slice(1) + ' · ' + z + 'px'])));
+  function patternCss(id) {
+    if (!id || id === 'none') return 'none';
+    const c = 'color-mix(in srgb,var(--p) calc(var(--pat-a)*1%),transparent)';
+    if (id.startsWith('tex-')) {
+      const t = TEXTURES.find(x => x[0] === id.slice(4)) || TEXTURES[0];
+      const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='" + (t[1] < 0.1 ? 'turbulence' : 'fractalNoise') + "' baseFrequency='" + t[1] + "' numOctaves='" + (t[0] === 'wood' ? 2 : 4) + "' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>";
+      return 'url("data:image/svg+xml;utf8,' + svg.replace(/"/g, "'").replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E') + '")';
+    }
+    const [k, zs] = id.split('-'); const z = Number(zs) || 24, h = z / 2;
+    switch (k) {
+      case 'dots': return 'radial-gradient(' + c + ' 1.5px,transparent 1.6px) 0 0/' + z + 'px ' + z + 'px';
+      case 'grid': return 'linear-gradient(' + c + ' 1px,transparent 1px) 0 0/' + z + 'px ' + z + 'px,linear-gradient(90deg,' + c + ' 1px,transparent 1px) 0 0/' + z + 'px ' + z + 'px';
+      case 'diagonal': return 'repeating-linear-gradient(45deg,' + c + ' 0 1px,transparent 1px ' + h + 'px)';
+      case 'crosshatch': return 'repeating-linear-gradient(45deg,' + c + ' 0 1px,transparent 1px ' + h + 'px),repeating-linear-gradient(-45deg,' + c + ' 0 1px,transparent 1px ' + h + 'px)';
+      case 'checker': return 'conic-gradient(' + c + ' 25%,transparent 0 50%,' + c + ' 0 75%,transparent 0) 0 0/' + z + 'px ' + z + 'px';
+      case 'hstripes': return 'repeating-linear-gradient(0deg,' + c + ' 0 2px,transparent 2px ' + z + 'px)';
+      case 'vstripes': return 'repeating-linear-gradient(90deg,' + c + ' 0 2px,transparent 2px ' + z + 'px)';
+      case 'zigzag': return 'linear-gradient(135deg,' + c + ' 25%,transparent 25%) -' + h + 'px 0/' + z + 'px ' + z + 'px,linear-gradient(225deg,' + c + ' 25%,transparent 25%) -' + h + 'px 0/' + z + 'px ' + z + 'px';
+      case 'diamonds': return 'linear-gradient(45deg,' + c + ' 25%,transparent 25% 75%,' + c + ' 75%) 0 0/' + z + 'px ' + z + 'px,linear-gradient(45deg,' + c + ' 25%,transparent 25% 75%,' + c + ' 75%) ' + h + 'px ' + h + 'px/' + z + 'px ' + z + 'px';
+      case 'rings': return 'repeating-radial-gradient(circle at 50% 50%,transparent 0 ' + (h - 1) + 'px,' + c + ' ' + (h - 1) + 'px ' + h + 'px)';
+      case 'scales': return 'radial-gradient(circle at 50% 100%,transparent ' + (h - 1) + 'px,' + c + ' ' + h + 'px,transparent ' + (h + 1) + 'px) 0 0/' + z + 'px ' + h + 'px';
+      case 'bricks': return 'linear-gradient(' + c + ' 1px,transparent 1px) 0 0/' + z + 'px ' + h + 'px,linear-gradient(90deg,' + c + ' 1px,transparent 1px) 0 0/' + z + 'px ' + z + 'px,linear-gradient(90deg,' + c + ' 1px,transparent 1px) ' + h + 'px ' + h + 'px/' + z + 'px ' + z + 'px';
+      case 'plaid': return 'repeating-linear-gradient(0deg,' + c + ' 0 ' + (z / 6) + 'px,transparent ' + (z / 6) + 'px ' + z + 'px),repeating-linear-gradient(90deg,' + c + ' 0 ' + (z / 6) + 'px,transparent ' + (z / 6) + 'px ' + z + 'px)';
+    }
+    return 'none';
+  }
+  // frames: 10 border styles × 3 widths × 4 corner ornaments = 120
+  const FRAME_STYLES = ['solid', 'double', 'dashed', 'dotted', 'groove', 'ridge', 'inset', 'outset', 'glow', 'none'];
+  const CORNERS = [['none', 'no corners'], ['brackets', 'brackets'], ['diamonds', 'diamonds'], ['studs', 'studs']];
+  const FRAMES = []; for (const st of FRAME_STYLES) for (const w of [1, 2, 4]) for (const [c, cl] of CORNERS) FRAMES.push([st + '-' + w + '-' + c, st[0].toUpperCase() + st.slice(1) + ' ' + w + 'px · ' + cl]);
+  // buttons: 12 styles × 9 corner shapes = 108
+  const BTN_STYLES = ['outline', 'filled', 'soft', 'ghost', 'gradient', 'bevel', 'underline', 'raised', 'glass', 'inverse', 'stamp', 'banner'];
+  const BTN_RADII = [0, 2, 4, 6, 8, 12, 16, 22, 999];
+  const BUTTONS = []; for (const st of BTN_STYLES) for (const r of BTN_RADII) BUTTONS.push([st + '-' + r, st[0].toUpperCase() + st.slice(1) + ' · ' + (r === 999 ? 'pill' : r + 'px corners')]);
+  // token rings: 10 styles × 10 thicknesses = 100
+  const RING_STYLES = ['solid', 'double', 'dashed', 'dotted', 'glow', 'gold', 'silver', 'bronze', 'runic', 'none'];
+  const RINGS = []; for (const st of RING_STYLES) for (let w = 1; w <= 10; w++) RINGS.push([st + '-' + w, st[0].toUpperCase() + st.slice(1) + ' · thickness ' + w]);
+  // dice: 12 finishes × 10 colours = 120
+  const DICE_FINISH = ['plain', 'glow', 'outline', 'gem', 'metal', 'bone', 'ink', 'fire', 'ice', 'venom', 'shadow', 'rainbow'];
+  const DICE_COLORS = [['gold', '#e8b923'], ['ruby', '#e0115f'], ['sapphire', '#2f6fde'], ['emerald', '#2eb872'], ['amethyst', '#9b59d0'], ['pearl', '#f2efe6'], ['obsidian', '#3a3a44'], ['copper', '#c87533'], ['teal', '#1fb5ad'], ['rose', '#ff7aa8']];
+  const DICE = []; for (const f of DICE_FINISH) for (const [cn, cc] of DICE_COLORS) DICE.push([f + '-' + cn, f[0].toUpperCase() + f.slice(1) + ' ' + cn, cc]);
+
+  // presets: 10 signature looks + 22 colour families × 5 moods = 120
+  const MOODS = {
+    dungeon: { label: 'Dungeon', ui: 'Alegreya', head: 'Cinzel', pat: 'tex-stone', frame: 'solid-2-brackets', btn: 'outline-4', ring: 'solid-4', dice: 'glow', glow: 35, radius: 4, dark: true },
+    parchment: { label: 'Parchment', ui: 'EB Garamond', head: 'IM Fell English SC', pat: 'tex-parchment', frame: 'double-4-none', btn: 'stamp-2', ring: 'gold-5', dice: 'ink', glow: 0, radius: 2, dark: false },
+    arcane: { label: 'Arcane', ui: 'Philosopher', head: 'Cinzel Decorative', pat: 'dots-24', frame: 'glow-2-diamonds', btn: 'glass-12', ring: 'glow-5', dice: 'gem', glow: 80, radius: 10, dark: true },
+    feywild: { label: 'Feywild', ui: 'Quicksand', head: 'Macondo', pat: 'scales-32', frame: 'dotted-2-studs', btn: 'soft-999', ring: 'dotted-6', dice: 'rainbow', glow: 45, radius: 16, dark: true },
+    ironclad: { label: 'Ironclad', ui: 'Barlow', head: 'Grenze Gotisch', pat: 'bricks-40', frame: 'ridge-4-studs', btn: 'bevel-0', ring: 'silver-6', dice: 'metal', glow: 10, radius: 0, dark: true }
+  };
+  const FAMILIES = [['Crimson', 350], ['Ember', 15], ['Amber', 35], ['Gold', 46], ['Moss', 75], ['Emerald', 140], ['Jade', 160], ['Teal', 178], ['Frost', 195], ['Azure', 210], ['Sapphire', 225], ['Indigo', 245],
+    ['Amethyst', 270], ['Violet', 285], ['Orchid', 305], ['Rose', 330], ['Coral', 8], ['Copper', 25], ['Bronze', 40], ['Bone', 45], ['Silver', 220], ['Obsidian', 260]];
+  const PRESETS = {
+    'classic-tome': { label: 'Classic Tome', p: '#7a1f1f', s: '#2b4c7e', t: '#b8860b', d: '#c9b38a', bg: '#f1e4c8', light: true, ui: 'Bookinsanity', head: 'Cinzel', pat: 'tex-parchment', frame: 'double-4-none', btn: 'stamp-2', ring: 'gold-5', dice: 'ink-ruby', glow: 0, radius: 2 },
+    'dragons-hoard': { label: "Dragon's Hoard", p: '#f2c14e', s: '#d1495b', t: '#ffe8a3', d: '#5c3d0a', bg: '#1c1206', ui: 'Alegreya', head: 'Cinzel Decorative', pat: 'scales-24', frame: 'solid-2-diamonds', btn: 'gradient-6', ring: 'gold-6', dice: 'metal-gold', glow: 55, radius: 6 },
+    'underdark': { label: 'Underdark', p: '#b48cff', s: '#4fd1c5', t: '#f6e05e', d: '#2d1b4e', bg: '#0b0716', ui: 'Spectral', head: 'Uncial Antiqua', pat: 'tex-smoke', frame: 'glow-1-none', btn: 'glass-8', ring: 'glow-4', dice: 'gem-amethyst', glow: 70, radius: 8 },
+    'elven-court': { label: 'Elven Court', p: '#9be7a9', s: '#e8d8a8', t: '#ffffff', d: '#1f3d2a', bg: '#0c1a12', ui: 'Cormorant Garamond', head: 'Almendra Display', pat: 'tex-moss', frame: 'groove-2-diamonds', btn: 'soft-22', ring: 'silver-3', dice: 'gem-emerald', glow: 30, radius: 14 },
+    'nine-hells': { label: 'Nine Hells', p: '#ff5a36', s: '#ffb000', t: '#ffe066', d: '#4a0d00', bg: '#140302', ui: 'Vollkorn', head: 'Grenze Gotisch', pat: 'tex-ash', frame: 'ridge-4-studs', btn: 'raised-4', ring: 'bronze-6', dice: 'fire-ruby', glow: 65, radius: 2 },
+    'celestial': { label: 'Celestial', p: '#fff3b0', s: '#9ad1ff', t: '#ffffff', d: '#3b4a6b', bg: '#0e1424', ui: 'Marcellus', head: 'Cinzel', pat: 'dots-40', frame: 'glow-2-diamonds', btn: 'glass-999', ring: 'gold-3', dice: 'glow-pearl', glow: 75, radius: 12 },
+    'necromancer': { label: "Necromancer's Crypt", p: '#a6ff4d', s: '#6b6b6b', t: '#e0ffd0', d: '#1d2b12', bg: '#070a06', ui: 'IM Fell English', head: 'UnifrakturMaguntia', pat: 'tex-stone', frame: 'dashed-2-brackets', btn: 'outline-0', ring: 'runic-5', dice: 'venom-emerald', glow: 60, radius: 0 },
+    'druid-grove': { label: 'Druid Grove', p: '#d9c27a', s: '#6fbf73', t: '#f5f1d0', d: '#2e3b1f', bg: '#121a0c', ui: 'Alegreya Sans', head: 'Eagle Lake', pat: 'tex-wood', frame: 'groove-4-none', btn: 'bevel-8', ring: 'bronze-5', dice: 'bone-gold', glow: 15, radius: 8 },
+    'dwarven-forge': { label: 'Dwarven Forge', p: '#ff9d3a', s: '#c0c7cc', t: '#ffd38a', d: '#3a2a1a', bg: '#15100b', ui: 'Barlow Condensed', head: 'Metamorphous', pat: 'bricks-56', frame: 'outset-4-studs', btn: 'bevel-0', ring: 'bronze-8', dice: 'metal-copper', glow: 40, radius: 0 },
+    'pirate-seas': { label: 'Pirate Seas', p: '#f4e1b0', s: '#3fa7d6', t: '#ffcf56', d: '#1d3a4a', bg: '#08161f', ui: 'Fondamento', head: 'Pirata One', pat: 'rings-56', frame: 'double-2-brackets', btn: 'stamp-6', ring: 'gold-4', dice: 'bone-pearl', glow: 20, radius: 6 }
+  };
+  for (const [fam, hue] of FAMILIES) for (const [mk, md] of Object.entries(MOODS)) {
+    const grey = /Bone|Silver|Obsidian/.test(fam) ? 12 : null;
+    const sat = grey !== null ? grey : mk === 'ironclad' ? 30 : mk === 'feywild' ? 85 : 70;
+    const light = !md.dark;
+    PRESETS[fam.toLowerCase() + '-' + mk] = { label: fam + ' ' + md.label,
+      p: light ? hsl(hue, Math.min(sat + 5, 80), 28) : hsl(hue, sat, fam === 'Obsidian' ? 75 : 62), s: hsl((hue + 150) % 360, light ? 45 : sat, light ? 32 : 60), t: hsl((hue + 40) % 360, light ? 60 : 90, light ? 35 : 72),
+      d: light ? hsl(hue, 25, 75) : hsl(hue, Math.max(10, sat - 30), 18), bg: light ? hsl(hue, 30, 91) : hsl(hue, Math.max(8, sat - 40), fam === 'Obsidian' ? 4 : 7), light,
+      ui: md.ui, head: md.head, pat: md.pat, frame: md.frame, btn: md.btn, ring: md.ring, dice: md.dice + '-' + DICE_COLORS[FAMILIES.findIndex(f => f[0] === fam) % DICE_COLORS.length][0], glow: md.glow, radius: md.radius };
+  }
+  PRESETS['classic-tome'].ui = 'Libre Baskerville';
+  const SET_DEFAULT = { preset: 'classic-tome', look: null, fontSize: 16, side: 400, followDM: true, crt: false, motion: true, showNpcHp: false };
+  let settings = Object.assign({}, SET_DEFAULT, LS.get('tf-settings', {}));
+  settings.look = Object.assign({}, PRESETS[settings.preset] || PRESETS['classic-tome'], settings.look || {});
+  let TH = { p: '#7a1f1f', s: '#2b4c7e', t: '#b8860b', d: '#c9b38a', bg: '#f1e4c8' };
+  const saveSettings = () => LS.set('tf-settings', Object.assign({}, settings));
+  function hexA(hex, a) { const n = parseInt(String(hex).slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+  function lum(hex) { const n = parseInt(String(hex).slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; }
+  function currentLook() {
+    if (S && S.theme && S.theme.look && settings.followDM && !isGM()) return Object.assign({}, PRESETS['classic-tome'], S.theme.look, { p: S.theme.p, s: S.theme.s, t: S.theme.t, d: S.theme.d, bg: S.theme.bg });
+    if (S && S.theme && settings.followDM && !isGM()) return Object.assign({}, settings.look, S.theme);
+    return settings.look;
+  }
+  function currentTheme() { const l = currentLook(); return { p: l.p, s: l.s, t: l.t, d: l.d, bg: l.bg }; }
+  function applyTheme() {
+    const L = currentLook();
+    TH = { p: L.p, s: L.s || L.p, t: L.t || '#ffd700', d: L.d || '#333', bg: L.bg || '#111' };
+    const light = lum(TH.bg) > 0.55;
+    const r = document.documentElement.style;
+    r.setProperty('--p', TH.p); r.setProperty('--s', TH.s); r.setProperty('--t', TH.t); r.setProperty('--d', TH.d); r.setProperty('--bg', TH.bg);
+    r.setProperty('--ink', light ? '#1e140a' : '#000'); r.setProperty('--paper', light ? '#ffffff' : '#000000');
+    r.setProperty('--glow', hexA(TH.p, 0.45)); r.setProperty('--gl', String((L.glow ?? 30) / 50)); r.setProperty('--fs', settings.fontSize + 'px'); r.setProperty('--side', settings.side + 'px');
+    loadFont(L.ui); loadFont(L.head);
+    r.setProperty('--ui', fontStack(L.ui || 'Georgia')); r.setProperty('--display', fontStack(L.head || L.ui || 'Georgia'));
+    r.setProperty('--r', (L.radius ?? 4) + 'px'); r.setProperty('--pat', patternCss(L.pat)); r.setProperty('--pat-a', String(L.patA ?? (light ? 14 : 10)));
+    const [fs, fw, fc] = String(L.frame || 'solid-2-none').split('-');
+    r.setProperty('--fb-style', fs === 'glow' || fs === 'none' ? (fs === 'none' ? 'none' : 'solid') : fs); r.setProperty('--fb-w', (fs === 'none' ? 0 : fs === 'glow' ? 1 : Number(fw) || 2) + 'px');
+    const [bs, br] = String(L.btn || 'outline-4').split('-'); r.setProperty('--btn-r', (Number(br) || 0) + 'px');
+    const dc = DICE.find(x => x[0] === L.dice) || DICE[0]; r.setProperty('--dice', dc[2]);
+    const b = document.body.classList;
+    for (const c of [...b]) if (/^(corner|fstyle|btn|dice)-/.test(c)) b.remove(c);
+    b.add('corner-' + (fc || 'none'), 'fstyle-' + fs, 'btn-' + bs, 'dice-' + String(L.dice || 'plain').split('-')[0]);
+    b.toggle('light', light); b.toggle('crt', !!settings.crt); b.toggle('no-motion', settings.motion === false); b.toggle('no-glow', (L.glow ?? 30) === 0);
+    const mc = document.querySelector('meta[name=theme-color]'); if (mc) mc.setAttribute('content', TH.bg);
+    if (!$('#table').classList.contains('hidden')) resizeCanvas();
+  }
+  // token ring, drawn on the map canvas in the chosen style
+  function drawRing(c, cx, cy, r, p, v, color, hidden) {
+    const [st, wS] = String(currentLook().ring || 'solid-4').split('-'); const w = Math.max(1.5 / v.z, p * 0.012 * (Number(wS) || 4));
+    if (st === 'none' && !hidden) return;
+    c.save(); c.lineWidth = w; c.strokeStyle = color;
+    const metal = { gold: ['#fff2a8', '#c99a1e', '#7a5a08'], silver: ['#ffffff', '#b8c0c8', '#5c6670'], bronze: ['#ffd1a1', '#b06a2c', '#5a3214'] }[st];
+    if (metal) { const g = c.createLinearGradient(cx - r, cy - r, cx + r, cy + r); g.addColorStop(0, metal[0]); g.addColorStop(0.5, metal[1]); g.addColorStop(1, metal[2]); c.strokeStyle = g; }
+    if (hidden || st === 'dashed') c.setLineDash([Math.max(6 / v.z, w * 2), Math.max(4 / v.z, w * 1.4)]);
+    if (st === 'dotted') { c.setLineDash([0.1, w * 2.2]); c.lineCap = 'round'; }
+    if (st === 'runic') c.setLineDash([w * 4, w, w, w]);
+    if (st === 'glow') { c.shadowColor = color; c.shadowBlur = w * 3; }
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+    if (st === 'double') { c.lineWidth = Math.max(1 / v.z, w / 3); c.beginPath(); c.arc(cx, cy, r - w * 1.4, 0, Math.PI * 2); c.stroke(); }
+    if (metal) { c.lineWidth = Math.max(0.6 / v.z, w / 4); c.strokeStyle = color; c.beginPath(); c.arc(cx, cy, r - w * 0.6, 0, Math.PI * 2); c.stroke(); }
+    c.restore();
+  }
+  function setLook(patch) { settings.look = Object.assign({}, settings.look, patch); if (Object.keys(patch).some(k => k !== 'showNpcHp')) settings.preset = 'custom'; settings.followDM = false; saveSettings(); applyTheme(); }
+  let settingsTab = 'Presets', settingsQ = '';
+  function openSettings(tab) {
+    tab = tab || settingsTab; settingsTab = tab;
+    const m = modal('Customise the look', true); m.classList.add('frame', 'settings');
+    const tabs = ['Presets', 'Colours', 'Fonts', 'Background', 'Frames', 'Buttons', 'Tokens', 'Dice', 'Display'];
+    m.append(el('div', { class: 'stabs' }, ...tabs.map(t => el('button', { class: t === tab ? 'on' : '', text: t, onclick: () => openSettings(t) }))));
+    const L = settings.look; const again = () => openSettings(tab);
+    const search = (ph, items, render) => {
+      const q = el('input', { class: 'grow', placeholder: ph + ' (' + items.length + ' choices)', value: settingsQ });
+      const grid = el('div', { class: 'pickgrid' });
+      const fill = () => { grid.textContent = ''; const t = q.value.trim().toLowerCase(); settingsQ = q.value; for (const it of items) if (!t || String(it[1]).toLowerCase().includes(t)) grid.append(render(it)); };
+      q.oninput = fill; fill(); return [el('div', { class: 'row', style: 'margin-bottom:8px' }, q), grid];
+    };
+    const pick = (cur, key, val, label, style, extra) => el('button', { class: 'pick' + (cur === val ? ' on' : ''), title: label, style: style || '', onclick: () => { setLook({ [key]: val }); again(); } }, extra || label);
+    if (tab === 'Presets') {
+      if (S && isGM()) m.append(el('div', { class: 'sharebox' }, 'Your look is saved on this computer. Share it to make it the look for everyone at the table (players can still choose their own).',
+        el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { class: 'primary grow', text: 'Share my look with players', onclick: () => { const l = currentLook(); request({ type: 'meta', theme: { p: l.p, s: l.s, t: l.t, d: l.d, bg: l.bg, look: l } }); toast('Look shared with players'); } }),
+          S.theme ? el('button', { text: 'Stop sharing', onclick: () => { request({ type: 'meta', theme: null }); toast('Players see their own looks again'); } }) : null)));
+      if (S && !isGM() && S.theme) m.append(el('div', { class: 'sharebox' }, el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: settings.followDM, onchange: e => { settings.followDM = e.target.checked; saveSettings(); applyTheme(); again(); } }), "Use the DM's look for this game")));
+      m.append(...search('Find a preset, e.g. dragon, parchment, arcane', Object.entries(PRESETS).map(([k, t]) => [k, t.label, t]), ([k, , t]) => {
+        loadFont(t.head);
+        return el('button', { class: 'tcard' + (settings.preset === k ? ' on' : ''), style: 'color:' + t.p + ';border-color:' + hexA(t.p, settings.preset === k ? 1 : 0.4) + ';background:' + t.bg + ';font-family:' + fontStack(t.head), onclick: () => { settings.preset = k; settings.look = Object.assign({}, t); settings.followDM = false; saveSettings(); applyTheme(); again(); } },
+          t.label, el('div', { class: 'sw' }, ...[t.p, t.s, t.t, t.d].map(c => el('i', { style: 'background:' + c }))));
+      }));
+    } else if (tab === 'Colours') {
+      const slots = [['p', 'Main colour (text, borders)'], ['s', 'Second colour (buttons, highlights)'], ['t', 'Accent (criticals, gold)'], ['bg', 'Background'], ['d', 'Dim colour (bars, empty boxes)']];
+      for (const [k, label] of slots) m.append(el('div', { class: 'colslot' }, el('div', { class: 'row' }, el('b', { class: 'grow', text: label }), el('input', { type: 'color', value: L[k], oninput: e => { setLook({ [k]: e.target.value }); } }), el('span', { class: 'mono dim', text: L[k] })),
+        el('div', { class: 'swatches' }, ...SWATCHES.map(c => el('button', { class: 'swatch' + (L[k] === c ? ' on' : ''), style: 'background:' + c, title: c, onclick: () => { setLook({ [k]: c }); again(); } })))));
+    } else if (tab === 'Fonts') {
+      const which = el('select', null, el('option', { value: 'ui', text: 'Body text font' }), el('option', { value: 'head', text: 'Headings & titles font' }));
+      which.value = LS.get('tf-fontslot', 'ui'); which.onchange = () => { LS.set('tf-fontslot', which.value); again(); };
+      const key = which.value;
+      m.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, which, el('span', { class: 'dim', text: 'Now: ' + L[key] })),
+        ...search('Find a font', FONTS.map(f => [f, f]), ([f]) => { loadFont(f); return pick(L[key], key, f, f, 'font-family:' + fontStack(f) + ';font-size:1.05rem;text-transform:none', el('span', null, f, el('small', { text: ' The dragon wakes · 1d20+5' }))); }));
+    } else if (tab === 'Background') {
+      m.append(el('div', { class: 'setrow' }, el('span', { text: 'Pattern strength: ' + (L.patA ?? 12) + '%' }), el('input', { type: 'range', min: 0, max: 100, value: L.patA ?? 12, onchange: e => { setLook({ patA: Number(e.target.value) }); again(); } })),
+        ...search('Find a background', PATTERNS, ([k, label]) => pick(L.pat, 'pat', k, label, 'background:' + TH.bg + ';', el('span', null, el('i', { class: 'patprev', style: '--p:' + TH.p + ';--pat-a:30;background:' + patternCss(k).replace(/var\(--p\)/g, TH.p) + ',' + TH.bg }), label))));
+    } else if (tab === 'Frames') {
+      m.append(...search('Find a frame', FRAMES, ([k, label]) => { const [fs, fw, fc] = k.split('-'); return pick(L.frame, 'frame', k, label, '', el('span', { class: 'frameprev corner-' + fc, style: 'border:' + (fs === 'none' ? '0' : (fs === 'glow' ? '1px solid ' + TH.p + ';box-shadow:0 0 8px ' + TH.p : fw + 'px ' + fs + ' ' + TH.p)) }, label)); }));
+    } else if (tab === 'Buttons') {
+      m.append(...search('Find a button style', BUTTONS, ([k, label]) => { const [bs, br] = k.split('-'); return pick(L.btn, 'btn', k, label, '', el('span', { class: 'btnprev btn-' + bs, style: '--btn-r:' + br + 'px' }, el('span', { class: 'fakebtn', text: 'Roll' }), ' ' + label)); }));
+    } else if (tab === 'Tokens') {
+      m.append(el('label', { class: 'row', style: 'margin-bottom:8px' }, el('input', { type: 'checkbox', checked: !!L.showNpcHp, onchange: e => { setLook({ showNpcHp: e.target.checked }); } }), 'Show hit point bars on monsters to players'),
+        ...search('Find a token ring', RINGS, ([k, label]) => { const cvs = el('canvas', { width: 44, height: 44 }); const c = cvs.getContext('2d'); c.fillStyle = TH.bg; c.beginPath(); c.arc(22, 22, 17, 0, 7); c.fill(); const old = settings.look.ring; settings.look.ring = k; drawRing(c, 22, 22, 17, 44, { z: 1 }, TH.p, false); settings.look.ring = old; return pick(L.ring, 'ring', k, label, '', el('span', { class: 'row' }, cvs, label)); }));
+    } else if (tab === 'Dice') {
+      m.append(...search('Find a dice style', DICE, ([k, label, cc]) => pick(L.dice, 'dice', k, label, '', el('span', { class: 'diceprev dice-' + k.split('-')[0], style: '--dice:' + cc }, el('b', { class: 'dv', text: '20' }), ' ' + label))));
+    } else {
+      const row = (label, ctrl) => el('div', { class: 'setrow' }, el('span', { text: label }), ctrl);
+      const glob = (patch) => { Object.assign(settings, patch); saveSettings(); applyTheme(); again(); };
+      m.append(
+        row('Text size: ' + settings.fontSize + 'px', el('input', { type: 'range', min: 11, max: 26, step: 1, value: settings.fontSize, onchange: e => glob({ fontSize: Number(e.target.value) }) })),
+        row('Glow strength: ' + (L.glow ?? 30), el('input', { type: 'range', min: 0, max: 100, value: L.glow ?? 30, onchange: e => { setLook({ glow: Number(e.target.value) }); again(); } })),
+        row('Panel corner rounding: ' + (L.radius ?? 4) + 'px', el('input', { type: 'range', min: 0, max: 30, value: L.radius ?? 4, onchange: e => { setLook({ radius: Number(e.target.value) }); again(); } })),
+        row('Side panel width: ' + settings.side + 'px (or drag its edge)', el('input', { type: 'range', min: 300, max: 760, step: 10, value: settings.side, onchange: e => glob({ side: Number(e.target.value) }) })),
+        row('Old-screen scanlines', el('input', { type: 'checkbox', checked: settings.crt, onchange: e => glob({ crt: e.target.checked }) })),
+        row('Animations', el('input', { type: 'checkbox', checked: settings.motion !== false, onchange: e => glob({ motion: e.target.checked }) })),
+        el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { text: 'Save look as a file', onclick: () => downloadJSON({ type: 'tf-look', look: settings.look }, 'table-forge-look.json') }),
+          el('button', { text: 'Load a look file', onclick: () => { const i = el('input', { type: 'file', accept: '.json' }); i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text()); if (o.type !== 'tf-look') throw 0; settings.look = Object.assign({}, PRESETS['classic-tome'], o.look); settings.preset = 'custom'; saveSettings(); applyTheme(); again(); } catch (e) { toast("That isn't a Table Forge look file", true); } }; i.click(); } }),
+          el('div', { class: 'grow' }), el('button', { class: 'danger', text: 'Reset everything', onclick: () => { settings = Object.assign({}, SET_DEFAULT, { look: Object.assign({}, PRESETS['classic-tome']) }); saveSettings(); applyTheme(); again(); } })));
+    }
+  }
+  $('#settingsBtn').onclick = () => openSettings();
+  $('#homeSettings').onclick = () => openSettings();
+  // drag the edge of the side panel to resize it
+  (function () {
+    const sp = $('#splitter'); let drag = null;
+    sp.addEventListener('pointerdown', e => { drag = { x: e.clientX, w: settings.side }; sp.setPointerCapture(e.pointerId); });
+    sp.addEventListener('pointermove', e => { if (!drag) return; settings.side = Math.max(300, Math.min(Math.round(innerWidth * 0.7), drag.w - (e.clientX - drag.x))); document.documentElement.style.setProperty('--side', settings.side + 'px'); resizeCanvas(); });
+    sp.addEventListener('pointerup', () => { if (drag) { drag = null; saveSettings(); } });
+  })();
+
+  // ================= MUSIC & SOUND =================
+  const vol = Object.assign({ music: 0.8, sfx: 0.9, mute: false }, LS.get('tf-vol', {}));
+  const musicEl = new Audio(); musicEl.preload = 'auto';
+  const srcCache = new Map(); // track id -> playable url
+  let audioBlocked = false;
+  function dataToBlobUrl(data) {
+    const [head, b64] = String(data).split(','); const mime = (head.match(/data:([^;]+)/) || [])[1] || 'audio/mpeg';
+    const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([arr], { type: mime }));
+  }
+  async function trackSrc(track) {
+    if (!track) return null;
+    if (track.url) return track.url;
+    if (srcCache.has(track.id)) return srcCache.get(track.id);
+    let data = null;
+    try { const rec = await DB.get(track.id, role === 'host' ? 'audio' : 'audiocache'); data = rec && rec.data; } catch (e) { }
+    if (!data && role === 'client' && net.conn && net.conn.open) {
+      data = await new Promise(res => { audioWaiters.set(track.id, res); net.conn.send({ t: 'audio.get', id: track.id }); setTimeout(() => { if (audioWaiters.has(track.id)) { audioWaiters.delete(track.id); res(null); } }, 120000); });
+      if (data) DB.put({ id: track.id, data, at: Date.now() }, 'audiocache').catch(() => { });
+    }
+    if (!data) return null;
+    const u = dataToBlobUrl(data); srcCache.set(track.id, u); return u;
+  }
+  function tryPlay(a) { const p = a.play(); if (p && p.catch) p.catch(() => { audioBlocked = true; renderNowPlaying(); }); }
+  // ---- YouTube and Spotify links: played through their own embedded players ----
+  function streamKind(u) {
+    u = String(u || '');
+    let x = u.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|shorts\/|live\/)|youtu\.be\/|music\.youtube\.com\/watch\?[^#]*v=)([\w-]{11})/);
+    const list = (u.match(/[?&]list=([\w-]+)/) || [])[1];
+    if (x || (list && /youtube\.com/.test(u))) return { type: 'youtube', id: x ? x[1] : null, list: list || null };
+    x = u.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]+)/) || u.match(/^spotify:(track|album|playlist|episode|show|artist):([A-Za-z0-9]+)/);
+    if (x) return { type: 'spotify', kind: x[1], id: x[2], uri: 'spotify:' + x[1] + ':' + x[2] };
+    return null;
+  }
+  // Spotify → YouTube, like Discord music bots: read the song names from Spotify, find each on YouTube.
+  const canLookup = () => !!(window.tfDesktop && window.tfDesktop.fetchText);
+  function parseLen(t) { const p = String(t || '').split(':').map(Number); if (p.some(isNaN)) return 0; return p.reduce((a, x) => a * 60 + x, 0); }
+  async function spotifySongs(sk) {
+    const html = await window.tfDesktop.fetchText('https://open.spotify.com/embed/' + sk.kind + '/' + sk.id);
+    const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+    if (!m) throw new Error("Couldn't read that Spotify link");
+    const e = JSON.parse(m[1]).props.pageProps.state.data.entity;
+    if (Array.isArray(e.trackList) && e.trackList.length) return { name: e.name || e.title || 'Spotify ' + sk.kind, songs: e.trackList.map(t => ({ title: t.title, artist: t.subtitle || '', ms: t.duration || 0 })) };
+    const artist = (e.artists || []).map(a => a.name).join(', ');
+    return { name: (artist ? artist + ' – ' : '') + (e.title || e.name || 'Song'), songs: [{ title: e.title || e.name, artist, ms: e.duration || 0 }] };
+  }
+  async function youtubeFind(song) {
+    const q = song.title + ' ' + song.artist + ' audio';
+    const html = await window.tfDesktop.fetchText('https://www.youtube.com/results?search_query=' + encodeURIComponent(q));
+    const parts = html.split('"videoRenderer":{"videoId":"').slice(1, 8);
+    const found = parts.map(c => ({ v: c.slice(0, 11), d: parseLen((c.slice(0, 4000).match(/"lengthText":\{[^}]*?\}\},"simpleText":"([\d:]+)"/) || [])[1]) })).filter(x => /^[\w-]{11}$/.test(x.v));
+    if (!found.length) return null;
+    const want = (song.ms || 0) / 1000;
+    if (want) { const close = found.find(x => x.d && Math.abs(x.d - want) <= 20); if (close) return close; }
+    return found.find(x => x.d && x.d < 1200) || found[0];
+  }
+  async function spotifyToYouTube(sk, onProgress) {
+    const info = await spotifySongs(sk);
+    const songs = info.songs.slice(0, 100), queue = new Array(songs.length).fill(null);
+    let next = 0, done = 0;
+    const worker = async () => { while (next < songs.length) { const i = next++; try { const r = await youtubeFind(songs[i]); if (r) queue[i] = { v: r.v, d: r.d || Math.round((songs[i].ms || 0) / 1000), n: (songs[i].artist ? songs[i].artist + ' – ' : '') + songs[i].title }; } catch (e) { } onProgress && onProgress(++done, songs.length); } };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return { name: info.name, queue: queue.filter(Boolean), total: songs.length };
+  }
+  const stream = { key: '', type: '', yt: null, sp: null, box: null, min: LS.get('tf-player-min', false) };
+  function loadScriptOnce(src, readyName) {
+    window.__nctScripts = window.__nctScripts || {};
+    if (!window.__nctScripts[src]) window.__nctScripts[src] = new Promise(res => { const prev = window[readyName]; window[readyName] = function (a) { if (prev) try { prev(a); } catch (e) { } res(a); }; const sc = document.createElement('script'); sc.src = src; sc.async = true; sc.onerror = () => res(null); document.head.appendChild(sc); });
+    return window.__nctScripts[src];
+  }
+  function streamBox() {
+    if (stream.box) return stream.box;
+    const b = el('div', { id: 'streamplayer', class: stream.min ? 'min' : '' },
+      el('div', { class: 'sp-head' }, el('span', { class: 'grow', id: 'spTitle', text: '♪' }),
+        isGM() ? el('button', { class: 'small', id: 'spPause', text: '⏸', title: 'Pause for everyone', onclick: () => request({ type: 'music.pause' }) }) : null,
+        el('button', { class: 'small ghost', text: '–', title: 'Hide the player (music keeps playing)', onclick: () => { stream.min = true; LS.set('tf-player-min', true); b.classList.add('min'); renderNowPlaying(); } })),
+      el('div', { class: 'sp-vol' }, el('span', { text: '🔊' }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: vol.music, title: 'Your music volume (only you)', oninput: ev => { vol.music = Number(ev.target.value); LS.set('tf-vol', vol); applyMusic(); } })),
+      el('div', { id: 'spSlot' }), el('div', { class: 'sp-shield', title: isGM() ? 'Use ⏸ above, or the Audio tab' : 'Only the DM can pause or change the music. Use 🔊 for your volume.' }));
+    document.body.appendChild(b); stream.box = b; return b;
+  }
+  function showStreamPlayer() { stream.min = false; LS.set('tf-player-min', false); if (stream.box) stream.box.classList.remove('min'); renderNowPlaying(); }
+  function stopStream() {
+    try { stream.yt && stream.yt.destroy(); } catch (e) { } try { stream.sp && stream.sp.destroy(); } catch (e) { }
+    stream.yt = stream.sp = null; stream.key = ''; stream.type = '';
+    if (stream.box) { stream.box.remove(); stream.box = null; }
+  }
+  function streamVolume(m) { return vol.mute ? 0 : Math.round(Math.max(0, Math.min(1, (m.volume ?? 0.6) * vol.music)) * 100); }
+  function streamPos(m) { return Math.max(0, (m.offset || 0) + (Date.now() + clockSkew - m.startedAt) / 1000); }
+  function watchBlocked(check) { setTimeout(() => { if (!check()) { audioBlocked = true; renderNowPlaying(); } }, 3500); }
+  async function playStream(m, sk) {
+    const key = m.track.id + '@' + m.startedAt;
+    if (stream.key === key) { if (stream.yt && stream.yt.setVolume) { stream.yt.setVolume(streamVolume(m)); vol.mute ? stream.yt.mute() : stream.yt.unMute(); } return; }
+    stopStream(); musicEl.pause(); stream.key = key; stream.type = sk.type;
+    const b = streamBox(); $('#spTitle', b).textContent = '♪ ' + m.track.name;
+    const slot = el('div'); $('#spSlot', b).append(slot);
+    b.style.setProperty('--shield-h', (sk.type === 'youtube' ? 158 : (sk.kind === 'track' || sk.kind === 'episode' ? 80 : 152)) + 'px');
+    if (sk.type === 'youtube') {
+      const YT = await loadScriptOnce('https://www.youtube.com/iframe_api', 'onYouTubeIframeAPIReady').then(() => window.YT);
+      if (!YT || !YT.Player || stream.key !== key) { if (!YT) renderNowPlaying("Couldn't reach YouTube"); return; }
+      const vars = { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, controls: 0, disablekb: 1, fs: 0, origin: location.origin.startsWith('http') ? location.origin : undefined };
+      if (sk.list) { vars.listType = 'playlist'; vars.list = sk.list; vars.loop = 1; }
+      const queue = (m.track.queue || []).filter(x => x && x.v);
+      // where everyone is in the song list right now
+      let qi = 0, qt = streamPos(m);
+      if (queue.length > 1) { const total = queue.reduce((a, x) => a + (x.d || 0), 0); if (total > 0) { if (m.loop) qt = qt % total; while (qi < queue.length - 1 && qt >= (queue[qi].d || 0)) { qt -= queue[qi].d || 0; qi++; } } }
+      const firstId = queue.length ? queue[qi].v : (sk.id || undefined);
+      stream.yt = new YT.Player(slot, { width: 280, height: 158, videoId: firstId, playerVars: vars, events: {
+        onReady: e => {
+          const p = e.target; p.setVolume(streamVolume(m)); if (vol.mute) p.mute();
+          if (queue.length > 1) { p.loadPlaylist(queue.map(x => x.v), qi, Math.max(0, qt)); p.setLoop(!!m.loop); }
+          else { const d = p.getDuration() || 0; let t = streamPos(m); if (m.loop && d > 0) t = t % d; if (t > 1) p.seekTo(t, true); p.playVideo(); }
+          watchBlocked(() => p.getPlayerState && p.getPlayerState() === 1);
+        },
+        onStateChange: e => { if (e.data === 2 && S && S.audio.music.playing) { try { e.target.playVideo(); } catch (er) { } }
+          if (e.data === 1 && queue.length > 1) { try { const i = e.target.getPlaylistIndex(); if (queue[i]) $('#spTitle', stream.box).textContent = '♪ ' + queue[i].n; } catch (er) { } }
+          if (e.data === 0 && m.loop && sk.id && !sk.list && queue.length <= 1) { e.target.seekTo(0, true); e.target.playVideo(); } if (e.data === 1 && audioBlocked) { audioBlocked = false; renderNowPlaying(); } },
+        onError: () => renderNowPlaying("YouTube won't play this one here (the owner may block embedding)") } });
+    } else {
+      const API = await loadScriptOnce('https://open.spotify.com/embed/iframe-api/v1', 'onSpotifyIframeApiReady');
+      if (!API || stream.key !== key) { if (!API) renderNowPlaying("Couldn't reach Spotify"); return; }
+      let playing = false;
+      API.createController(slot, { uri: sk.uri, width: 280, height: sk.kind === 'track' || sk.kind === 'episode' ? 80 : 152 }, c => {
+        if (stream.key !== key) { try { c.destroy(); } catch (e) { } return; }
+        stream.sp = c;
+        c.addListener('playback_update', e => { const d = e.data || {}; if (d.isPaused === false) { playing = true; if (audioBlocked) { audioBlocked = false; renderNowPlaying(); } } if (m.loop && d.duration && d.position >= d.duration - 400 && !d.isPaused) { c.seek(0); } });
+        c.addListener('ready', () => { c.play(); const t = streamPos(m); if (t > 2 && (sk.kind === 'track' || sk.kind === 'episode')) setTimeout(() => { try { c.seek(t); } catch (e) { } }, 800); watchBlocked(() => playing); });
+      });
+    }
+    renderNowPlaying();
+  }
+  function resumeStream() {
+    if (stream.yt && stream.yt.playVideo) stream.yt.playVideo();
+    if (stream.sp) { try { stream.sp.resume ? stream.sp.resume() : stream.sp.play(); } catch (e) { } showStreamPlayer(); }
+  }
+  async function applyMusic() {
+    if (!S || !S.audio) return;
+    const m = S.audio.music;
+    musicEl.volume = vol.mute ? 0 : Math.max(0, Math.min(1, (m.volume ?? 0.6) * vol.music));
+    if (!m.playing || !m.track) { musicEl.pause(); stopStream(); renderNowPlaying(); return; }
+    const sk = streamKind(m.track.url);
+    if (sk) { await playStream(m, sk); return; }
+    stopStream();
+    const src = await trackSrc(m.track);
+    if (!src) { renderNowPlaying("Couldn't load " + m.track.name); return; }
+    if (S.audio.music !== m) return; // changed while loading
+    musicEl.loop = !!m.loop;
+    const pos = () => { let t = (m.offset || 0) + (Date.now() + clockSkew - m.startedAt) / 1000; if (m.loop && musicEl.duration > 0 && isFinite(musicEl.duration)) t = t % musicEl.duration; return Math.max(0, t); };
+    if (musicEl.dataset.key !== m.track.id + '@' + m.startedAt) {
+      musicEl.dataset.key = m.track.id + '@' + m.startedAt; musicEl.src = src;
+      musicEl.onloadedmetadata = () => { try { const t = pos(); if (!m.loop && musicEl.duration && t >= musicEl.duration) return; musicEl.currentTime = t; } catch (e) { } tryPlay(musicEl); };
+    } else if (musicEl.paused) tryPlay(musicEl);
+    renderNowPlaying();
+  }
+  async function playSound(track, v) {
+    const src = await trackSrc(track); if (!src) return;
+    const a = new Audio(src); a.volume = vol.mute ? 0 : Math.max(0, Math.min(1, (v ?? 1) * vol.sfx)); tryPlay(a);
+  }
+  function stopAllAudio() { stopStream(); musicEl.pause(); musicEl.removeAttribute('src'); musicEl.dataset.key = ''; renderNowPlaying(); }
+  function renderNowPlaying(msg) {
+    const box = $('#nowplaying'); box.textContent = '';
+    const m = S && S.audio && S.audio.music;
+    if (audioBlocked && m && m.playing) { box.classList.remove('hidden'); box.append(el('button', { class: 'small primary', text: '🔊 Tap to turn on sound', onclick: () => { audioBlocked = false; if (stream.type) resumeStream(); else tryPlay(musicEl); renderNowPlaying(); } })); return; }
+    if (m && m.paused && m.track) { box.classList.remove('hidden'); box.append('⏸ ' + m.track.name + ' (paused)'); return; }
+    if (!m || !m.playing || !m.track) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden'); box.append('♪ ' + (msg || m.track.name));
+    if (stream.type && stream.min) box.append(el('button', { class: 'small ghost', text: 'Show player', onclick: showStreamPlayer }));
+  }
+  $('#audioBtn').onclick = e => {
+    const old = $('.popover'); if (old) { old.remove(); return; }
+    const r = e.target.getBoundingClientRect();
+    const box = el('div', { class: 'popover', style: 'top:' + (r.bottom + 6) + 'px;right:' + Math.max(8, innerWidth - r.right) + 'px' });
+    const slider = (k, label) => el('div', { class: 'setrow' }, el('span', { text: label }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: vol[k], oninput: ev => { vol[k] = Number(ev.target.value); LS.set('tf-vol', vol); applyMusic(); } }));
+    const m = S && S.audio && S.audio.music;
+    box.append(el('div', { class: 'section-h', text: 'Your volume' }), slider('music', 'Music'), slider('sfx', 'Sound effects'),
+      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: vol.mute, onchange: ev => { vol.mute = ev.target.checked; LS.set('tf-vol', vol); applyMusic(); } }), 'Mute everything'),
+      el('div', { class: 'dim', style: 'font-size:.8rem;margin-top:6px', text: m && m.playing && m.track ? 'Now playing: ' + m.track.name : 'Nothing playing right now.' }));
+    document.body.appendChild(box);
+    setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!box.contains(ev.target) && ev.target !== $('#audioBtn')) { box.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+  };
+  function fixAudioLink(u) {
+    u = String(u || '').trim();
+    if (/dropbox\.com/.test(u)) u = u.replace(/[?&]dl=0/, '').replace(/\?$/, '') + (u.includes('?') ? '&' : '?') + 'raw=1';
+    const g = u.match(/drive\.google\.com\/file\/d\/([^/]+)/); if (g) u = 'https://drive.google.com/uc?export=download&id=' + g[1];
+    return u;
+  }
+  function addAudioFiles(kind) {
+    const inp = el('input', { type: 'file', accept: 'audio/*,.mp3,.wav,.ogg,.m4a,.flac,.webm', multiple: true });
+    inp.onchange = async () => {
+      const max = kind === 'sound' ? 8 : 25;
+      for (const f of inp.files) {
+        if (f.size > max * 1048576) { toast(f.name + ' is too big (max ' + max + ' MB). For long music, use a link instead.', true); continue; }
+        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+        const id = N.uid();
+        try { await DB.put({ id, data, name: f.name, size: f.size }, 'audio'); } catch (e) { toast('Not enough space to save ' + f.name, true); continue; }
+        request({ type: 'audio.track.add', track: { id, name: f.name.replace(/\.[^.]+$/, ''), kind, file: true, size: f.size } });
+      }
+      toast('Added ' + inp.files.length + ' file' + (inp.files.length === 1 ? '' : 's'));
+    };
+    inp.click();
+  }
+  function renderAudio() {
+    const box = $('#audioPane'); box.textContent = ''; if (!isGM()) return;
+    const tracks = Object.values(S.audio.tracks); const m = S.audio.music;
+    const music = tracks.filter(t => t.kind === 'music'), sounds = tracks.filter(t => t.kind === 'sound');
+    const nm = el('input', { class: 'grow', placeholder: 'Name, e.g. Afterlife bar' }), url = el('input', { class: 'grow', placeholder: 'Link to an audio file (https://…mp3)' });
+    const addLink = kind => { let u = fixAudioLink(url.value); const sk = streamKind(u);
+      if (sk && kind === 'sound') { toast('YouTube and Spotify links work for music. For sound effects, upload a file or use a direct .mp3 link.', true); return; }
+      if (!sk && /youtube\.com|youtu\.be|spotify\.com|soundcloud\.com/.test(u)) { toast("That link isn't a song, video or playlist. Copy the link from the Share button.", true); return; }
+      if (sk && sk.type === 'spotify') u = 'https://open.spotify.com/' + sk.kind + '/' + sk.id;
+      if (sk && sk.type === 'spotify' && canLookup()) {
+        const typed = nm.value.trim(); nm.value = ''; url.value = '';
+        toast('Reading the Spotify link…');
+        spotifyToYouTube(sk, (d, n) => { if (n > 1 && (d % 5 === 0 || d === n)) toast('Finding songs on YouTube: ' + d + ' / ' + n); })
+          .then(r => {
+            if (!r.queue.length) return toast("Couldn't find those songs on YouTube", true);
+            request({ type: 'audio.track.add', track: { name: typed || r.name, kind: 'music', url: 'https://www.youtube.com/watch?v=' + r.queue[0].v, queue: r.queue, src: u } });
+            toast('Added ' + (typed || r.name) + (r.total > 1 ? ' (' + r.queue.length + ' of ' + r.total + ' songs found)' : ''));
+          })
+          .catch(e => toast("Couldn't read that Spotify link: " + (e && e.message || e), true));
+        return;
+      }
+      if (sk && !nm.value.trim()) nm.value = sk.type === 'youtube' ? (sk.list && !sk.id ? 'YouTube playlist' : 'YouTube video') : 'Spotify ' + sk.kind; request({ type: 'audio.track.add', track: { name: nm.value.trim() || u.split('/').pop().split('?')[0] || 'Track', kind, url: u } }); nm.value = ''; url.value = ''; };
+    box.append(el('div', { class: 'section-h', text: 'Music (plays for everyone, loops)' }),
+      el('div', { class: 'col' }, nm, url, el('div', { class: 'row' }, el('button', { class: 'primary grow', text: '+ Add music link', onclick: () => addLink('music') }), el('button', { class: 'grow', text: '⬆ Upload music', onclick: () => addAudioFiles('music') }))),
+      el('div', { class: 'setrow' }, el('span', { text: 'Music volume for everyone' }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: m.volume ?? 0.6, onchange: e => request({ type: 'music.volume', volume: Number(e.target.value) }) })));
+    if ((m.playing || m.paused) && m.track) box.append(el('div', { class: 'row' }, el('span', { class: 'grow', text: (m.paused ? '⏸ Paused: ' : '♪ Now playing: ') + m.track.name }),
+      m.paused ? el('button', { class: 'primary', text: '▶ Play', onclick: () => request({ type: 'music.resume' }) }) : el('button', { text: '⏸ Pause', onclick: () => request({ type: 'music.pause' }) }),
+      el('button', { class: 'danger', text: '■ Stop', onclick: () => request({ type: 'music.stop' }) })));
+    box.append(el('div', { class: 'dim', style: 'font-size:.8rem', text: 'Links can be YouTube videos or playlists, Spotify songs, albums or playlists, or an mp3 (Dropbox and Google Drive share links work). Spotify links are played from YouTube, so everyone hears whole songs (in the web version, Spotify plays 30-second previews for people not logged in).' }));
+    for (const t of music) box.append(el('div', { class: 'track' + (m.playing && m.track && m.track.id === t.id ? ' playing' : '') },
+      el('span', { class: 'nm', text: (t.src ? '🟢▶️ ' : streamKind(t.url) ? (streamKind(t.url).type === 'youtube' ? '▶️ ' : '🟢 ') : t.url ? '🔗 ' : '♪ ') + t.name + (t.queue && t.queue.length > 1 ? ' · ' + t.queue.length + ' songs' : ''), title: t.src ? 'Spotify link, played from YouTube' : (t.url || 'uploaded file') }),
+      el('button', { class: 'small primary', text: '▶', title: 'Play for everyone', onclick: () => request({ type: 'music.play', id: t.id, loop: true }) }),
+      el('button', { class: 'small ghost', text: '✎', title: 'Rename', onclick: () => askText('Rename', t.name, n => request({ type: 'audio.track.rename', id: t.id, name: n })) }),
+      el('button', { class: 'small ghost danger', text: '✕', onclick: () => askConfirm('Delete "' + t.name + '"?', '', 'Delete', () => { request({ type: 'audio.track.delete', id: t.id }); if (t.file) DB.del(t.id, 'audio').catch(() => { }); }) })));
+    box.append(el('div', { class: 'section-h', text: 'Sound effects (click to play for everyone)' }),
+      el('div', { class: 'row' }, el('button', { class: 'primary grow', text: '⬆ Upload sounds (mp3, wav, ogg)', onclick: () => addAudioFiles('sound') }), el('button', { class: 'grow', text: '+ From the link above', onclick: () => addLink('sound') })));
+    if (!sounds.length) box.append(el('div', { class: 'dim', text: 'No sounds yet. Upload gunshots, alarms, door sounds… Right-click a sound to rename or delete it.' }));
+    box.append(el('div', { class: 'soundgrid' }, ...sounds.map(t => el('button', { text: '🔊 ' + t.name, title: 'Play for everyone (right-click for options)', onclick: () => request({ type: 'sound.play', id: t.id }),
+      oncontextmenu: e => { e.preventDefault(); askConfirm('Sound: ' + t.name, 'Rename or delete this sound.', 'Delete', () => { request({ type: 'audio.track.delete', id: t.id }); if (t.file) DB.del(t.id, 'audio').catch(() => { }); }); const mm = $('#overlay .modal .row'); if (mm) mm.prepend(el('button', { text: 'Rename', onclick: () => { closeModal(); askText('Rename sound', t.name, n => request({ type: 'audio.track.rename', id: t.id, name: n })); } })); } }))));
+    box.append(el('p', { class: 'dim', style: 'font-size:.8rem', text: "Uploaded files are stored on your computer and sent to players the first time they're played (players keep a copy after that, so it's instant next time). Players control their own volume with the 🔊 button." }));
+  }
+
+  // ================= JOURNAL (shared, with show/hide) & PRIVATE NOTEPAD =================
+  const visLabel = e => e.vis.mode === 'all' ? ['EVERYONE', 'vis-all'] : e.vis.mode === 'some' ? [(e.vis.ids || []).map(playerName).join(', ') || 'CHOSEN PLAYERS', 'vis-some'] : [e.ownerId === S.gmId ? 'DM ONLY' : (e.ownerId === me.id ? 'YOU + DM' : 'ONLY YOU'), 'vis-gm'];
+  const folderOpen = LS.get('tf-folders-open', {});
+  function renderJournal() {
+    const box = $('#journalPane'); box.textContent = '';
+    const J = S.journal; const entries = Object.values(J.entries).sort((a, b) => a.title.localeCompare(b.title));
+    box.append(el('div', { class: 'row', style: 'flex-wrap:wrap' },
+      el('button', { class: 'primary grow', text: '+ New entry', onclick: () => openEntry(null) }),
+      isGM() ? el('button', { class: 'grow', text: '+ Folder', onclick: () => askText('New folder name', '', n => request({ type: 'journal.folder.upsert', folder: { name: n } })) }) : null,
+      el('button', { class: 'pink grow', text: '📝 My notepad', onclick: openNotepad })));
+    const entryRow = e => { const [vl, vc] = visLabel(e); return el('div', { class: 'entry', onclick: () => openEntry(e.id) },
+      e.img ? el('span', { text: '🖼' }) : el('span', { text: '▤' }), el('span', { class: 'nm', text: e.title }),
+      e.ownerId !== S.gmId ? el('span', { class: 'dim', style: 'font-size:.72rem', text: playerName(e.ownerId) }) : null,
+      (isGM() || e.ownerId === me.id) ? el('span', { class: 'badge b-vis ' + vc, text: vl }) : null); };
+    const folders = Object.values(J.folders).sort((a, b) => (a.order || 0) - (b.order || 0));
+    for (const f of folders) {
+      const inF = entries.filter(e => e.folderId === f.id); const open = folderOpen[f.id] !== false;
+      const allShown = inF.length && inF.every(e => e.vis.mode === 'all');
+      box.append(el('div', { class: 'folder' },
+        el('div', { class: 'fh', onclick: () => { folderOpen[f.id] = !open; LS.set('tf-folders-open', folderOpen); renderJournal(); } },
+          el('span', { text: (open ? '▾ ' : '▸ ') + f.name, class: 'grow' }), el('span', { class: 'dim', text: String(inF.length) }),
+          isGM() ? el('button', { class: 'small', text: allShown ? 'Hide all' : 'Show all', title: allShown ? 'Hide everything in this folder from players' : 'Show everything in this folder to all players', onclick: ev => { ev.stopPropagation(); request({ type: 'journal.folder.vis', id: f.id, vis: { mode: allShown ? 'gm' : 'all' } }); } }) : null,
+          isGM() ? el('button', { class: 'small ghost', text: '✎', onclick: ev => { ev.stopPropagation(); askText('Rename folder', f.name, n => request({ type: 'journal.folder.upsert', folder: { id: f.id, name: n } })); } }) : null,
+          isGM() ? el('button', { class: 'small ghost danger', text: '✕', onclick: ev => { ev.stopPropagation(); askConfirm('Delete folder "' + f.name + '"?', "Entries inside aren't deleted. They move to Unsorted.", 'Delete', () => request({ type: 'journal.folder.delete', id: f.id })); } }) : null),
+        open ? el('div', { class: 'fb' }, ...(inF.length ? inF.map(entryRow) : [el('div', { class: 'dim', style: 'font-size:.8rem', text: 'Empty' })])) : null));
+    }
+    const loose = entries.filter(e => !e.folderId || !J.folders[e.folderId]);
+    const dmLoose = loose.filter(e => e.ownerId === S.gmId), plLoose = loose.filter(e => e.ownerId !== S.gmId);
+    if (dmLoose.length) box.append(el('div', { class: 'section-h', text: isGM() ? 'Unsorted' : 'From the DM' }), ...dmLoose.map(entryRow));
+    if (plLoose.length) box.append(el('div', { class: 'section-h', text: 'Player notes' }), ...plLoose.map(entryRow));
+    if (!entries.length && !folders.length) box.append(el('p', { class: 'dim', text: isGM() ? 'Write handouts, NPC files, clues and maps here. Each one can be DM only, shown to everyone, or shown to chosen players, and you can change that any time.' : 'Handouts the DM shows you appear here. You can also write notes for everyone, or just for you and the DM.' }));
+    box.append(el('p', { class: 'dim', style: 'font-size:.78rem', text: '📝 My notepad is private. It stays on this computer and nobody else can see it.' }));
+  }
+  function openEntry(id) {
+    const ex = id && S.journal.entries[id];
+    const mine = !ex || ex.ownerId === me.id || isGM();
+    const e = ex ? N.clone(ex) : { title: '', body: '', img: '', folderId: null, vis: { mode: isGM() ? 'gm' : 'gm', ids: [] } };
+    openEntryId = ex ? ex.id : null;
+    const m = modal(ex ? e.title : 'New entry', true); m.classList.add('frame');
+    if (!mine) { // read-only handout
+      if (e.img) m.append(el('img', { src: e.img, style: 'max-width:100%;max-height:60vh;display:block;margin:0 auto 12px;border:2px solid var(--p)' }));
+      m.append(el('div', { style: 'white-space:pre-wrap;line-height:1.5', text: e.body || '' }), el('p', { class: 'dim', style: 'font-size:.8rem;margin-top:14px', text: 'Written by ' + playerName(e.ownerId) }));
+      return;
+    }
+    const title = el('input', { class: 'grow', value: e.title, placeholder: 'Title', style: 'font-size:1.1rem' });
+    const body = el('textarea', { style: 'width:100%;min-height:260px;line-height:1.5', value: e.body, placeholder: isGM() ? 'Handout text, clue, NPC file…' : 'Your note…' });
+    let img = e.img;
+    const imgBox = el('div');
+    const drawImg = () => { imgBox.textContent = ''; if (img) imgBox.append(el('img', { src: img, style: 'max-width:100%;max-height:300px;display:block;border:2px solid var(--p);margin-bottom:6px' }), el('button', { class: 'small danger', text: 'Remove picture', onclick: () => { img = ''; drawImg(); } })); };
+    drawImg();
+    const mode = el('select', null,
+      el('option', { value: 'gm', text: isGM() ? 'Hidden: DM only' : 'Only me and the DM', selected: e.vis.mode === 'gm' }),
+      el('option', { value: 'all', text: 'Shown to everyone', selected: e.vis.mode === 'all' }),
+      el('option', { value: 'some', text: 'Shown to chosen players…', selected: e.vis.mode === 'some' }));
+    const picks = el('div', { class: 'row', style: 'flex-wrap:wrap' });
+    const chosen = new Set(e.vis.ids || []);
+    const drawPicks = () => { picks.textContent = ''; if (mode.value !== 'some') return; const ps = Object.values(S.players).filter(p => p.id !== S.gmId && p.id !== me.id); if (!ps.length) picks.append(el('span', { class: 'dim', text: 'No players have joined yet.' })); for (const p of ps) picks.append(el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: chosen.has(p.id), onchange: ev => { ev.target.checked ? chosen.add(p.id) : chosen.delete(p.id); } }), p.name)); };
+    mode.onchange = drawPicks; drawPicks();
+    const folder = isGM() ? el('select', null, el('option', { value: '', text: '— Unsorted —' }), ...Object.values(S.journal.folders).map(f => el('option', { value: f.id, text: f.name, selected: f.id === e.folderId }))) : null;
+    const save = () => { request({ type: 'journal.entry.upsert', entry: { id: ex ? ex.id : undefined, title: title.value.trim() || 'Untitled', body: body.value, img, folderId: folder ? (folder.value || null) : e.folderId, vis: { mode: mode.value, ids: [...chosen] } } }); closeModal(); openEntryId = null; toast('Saved'); };
+    m.append(el('div', { class: 'row', style: 'margin-bottom:10px' }, title),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;margin-bottom:6px' }, el('label', { text: 'Who can see it' }), mode, folder ? el('label', { text: 'Folder' }) : null, folder), picks,
+      el('div', { style: 'margin:10px 0' }, imgBox, el('button', { class: 'small', text: '🖼 Add / change picture', onclick: () => pickImage(1600, u => { img = u; drawImg(); }) })),
+      body,
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        ex ? el('button', { class: 'danger', text: 'Delete', onclick: () => askConfirm('Delete "' + e.title + '"?', '', 'Delete', () => { request({ type: 'journal.entry.delete', id: ex.id }); openEntryId = null; }) }) : null,
+        el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: () => { closeModal(); openEntryId = null; } }), el('button', { class: 'primary', text: 'Save', onclick: save })));
+    setTimeout(() => (ex ? body : title).focus(), 0);
+  }
+  function refreshOpenEntry() { /* another person changed the entry you are reading: show the new version if you're only reading */ const ov = $('#overlay'); if (ov && !ov.querySelector('textarea')) openEntry(openEntryId); }
+  function openNotepad() {
+    const key = 'tf-notepad-' + (S ? S.id : 'x');
+    const m = modal('My notepad (private)', true); m.classList.add('frame');
+    const ta = el('textarea', { style: 'width:100%;min-height:55vh;line-height:1.5', value: LS.get(key, ''), placeholder: 'Anything you like: plans, suspicions, names, phone numbers… Only you can see this. It stays on this computer.' });
+    let t = null; ta.oninput = () => { clearTimeout(t); t = setTimeout(() => LS.set(key, ta.value), 400); };
+    m.append(el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Saved automatically on this computer only, for this game. Not even the ' + (isGM() ? 'players' : 'DM') + ' can see it.' }), ta);
+    setTimeout(() => ta.focus(), 0);
+  }
+  applyTheme();
+
+  // ================= MACROS, ROLL TOGGLES & DAMAGE =================
+  // Macro formulas use dice plus @tokens: @STR (modifier), @STR_SAVE, @PB (proficiency), @LVL, @Stealth or @{Sleight of Hand} (skill bonus), @SPELL (spell attack), @DC (spell save DC), @INIT
+  function resolveFormula(sh, f) {
+    let bad = null; const E = ED();
+    const val = name => {
+      const n = name.trim(); const up = n.toUpperCase().replace(/\s+/g, '_');
+      if (N.ABILS.includes(up)) return N.abilMod(sh, up);
+      const sv = up.match(/^(STR|DEX|CON|INT|WIS|CHA)_SAVE$/); if (sv) return N.saveBonus(sh, sv[1], E);
+      if (up === 'PB' || up === 'PROF') return N.profBonus(sh);
+      if (up === 'LVL' || up === 'LEVEL') return sh.level || 1;
+      if (up === 'SPELL' || up === 'SPELLATK') return N.spellAttack(sh) || 0;
+      if (up === 'DC' || up === 'SPELLDC') return N.spellDC(sh) || 0;
+      if (up === 'INIT') return N.initBonus(sh, E);
+      if (up === 'AC') return sh.ac || 0;
+      const sk = N.SKILLS.find(k => k[1].toLowerCase() === n.toLowerCase() || k[0] === n.toLowerCase()) || N.SKILLS.find(k => k[1].toLowerCase().startsWith(n.toLowerCase()));
+      if (sk) return N.skillBonus(sh, sk[0], E);
+      bad = n; return 0;
+    };
+    let out = String(f || '').replace(/@\{([^}]+)\}|@([A-Za-z][A-Za-z_]*)/g, (m, a, b) => '(' + val(a || b) + ')');
+    out = out.replace(/\(\s*(-?\d+)\s*\)/g, (m, n) => n).replace(/\s+/g, '').replace(/\+\+/g, '+').replace(/\+-/g, '-').replace(/--/g, '+').replace(/-\+/g, '-');
+    if (bad) throw new Error('Unknown @' + bad + '. Use @STR…@CHA, @DEX_SAVE, @PB, @LVL, a skill (@Stealth or @{Sleight of Hand}), @SPELL, @DC or @INIT');
+    return out;
+  }
+  function modValue(sh, m) { return m.value; }
+  // which toggles apply to which roll: hit (attacks), dmg (damage), check (ability checks & skills), save (saving throws)
+  function activeMods(sh, kind) { return (sh.mods || []).filter(m => m.on && modValue(sh, m) !== '+0' && (m.applies === kind || (m.applies === 'both' && (kind === 'hit' || kind === 'dmg')) || (m.applies === 'all' && kind && kind !== 'dmg'))); }
+  // rolls a formula with the character's switched-on toggles added automatically. A crit doubles toggle dice too.
+  function rollWithMods(sh, formula, label, kind, extra) {
+    let f; try { f = resolveFormula(sh, formula); } catch (e) { toast(e.message, true); return; }
+    const mods = kind ? activeMods(sh, kind) : [];
+    for (const m of mods) f += (extra && extra.crit && kind === 'dmg') ? N.critDice(modValue(sh, m)) : modValue(sh, m);
+    try { N.roll(f); } catch (e) { toast('"' + formula + '" isn\'t a roll like 1d20 + @STR + @PB', true); return; }
+    rollReq(f, label + (mods.length ? ' [' + mods.map(m => m.name + ' ' + modValue(sh, m)).join(', ') + ']' : ''), Object.assign({ kind, sheetId: sh.id }, extra || {}));
+  }
+  function saveSheetNow(sh) { request({ type: 'sheet.upsert', sheet: N.clone(sh) }); }
+  const APPLIES = [['hit', 'Attacks'], ['dmg', 'Damage'], ['both', 'Attacks + damage'], ['check', 'Checks'], ['save', 'Saves'], ['all', 'Every d20']];
+  function modChips(sh, editable, onChange) {
+    const wrap = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' });
+    for (const m of sh.mods || []) {
+      const ap = APPLIES.find(a => a[0] === m.applies) || APPLIES[0];
+      wrap.append(el('button', { class: 'small' + (m.on ? ' primary' : ' ghost'), title: 'Added to: ' + ap[1] + (editable ? ' · click to switch on/off' : ''), style: 'text-transform:none', disabled: !editable, onclick: () => { m.on = !m.on; onChange(); } },
+        (m.on ? '● ' : '○ ') + m.name + ' ' + modValue(sh, m)));
+    }
+    return wrap;
+  }
+  function editModsDialog(sh, done) {
+    const m = modal('Roll toggles: ' + sh.name, true);
+    const list = el('div', { class: 'col' });
+    const draw = () => {
+      list.textContent = '';
+      (sh.mods || []).forEach((md, i) => list.append(el('div', { class: 'row' },
+        el('input', { type: 'checkbox', checked: md.on, title: 'On', onchange: e => { md.on = e.target.checked; } }),
+        el('input', { class: 'grow', value: md.name, oninput: e => { md.name = e.target.value; } }),
+        el('input', { value: md.value, style: 'width:80px', title: 'e.g. +2, -5, +1d4', oninput: e => { md.value = e.target.value; } }),
+        el('select', { onchange: e => { md.applies = e.target.value; } }, ...APPLIES.map(([v, l]) => el('option', { value: v, text: l, selected: md.applies === v }))),
+        el('button', { class: 'small ghost danger', text: '✕', onclick: () => { sh.mods.splice(i, 1); draw(); } }))));
+    };
+    draw();
+    m.append(el('p', { class: 'dim', style: 'font-size:.85rem', text: 'Switched-on toggles are added to the matching rolls automatically. Values can be numbers (+2, -5) or dice (+1d4).' }), list,
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        el('button', { text: '+ Add toggle', onclick: () => { sh.mods = sh.mods || []; sh.mods.push({ id: N.uid(), name: 'New toggle', value: '+1', applies: 'hit', on: true }); draw(); } }),
+        el('button', { class: 'ghost', text: 'Add the standard ones back', onclick: () => { sh.mods = sh.mods || []; for (const d of N.DEFAULT_MODS) if (!sh.mods.some(x => x.name === d.name)) sh.mods.push(Object.assign({ id: N.uid(), on: false }, d)); draw(); } }),
+        el('div', { class: 'grow' }),
+        el('button', { class: 'primary', text: 'Save', onclick: () => { for (const md of sh.mods) { const v = N.cleanModValue(md.value); if (v === null) { toast('"' + md.value + '" isn\'t a modifier like +2 or +1d4', true); return; } md.value = v; } saveSheetNow(sh); closeModal(); if (done) done(); } })));
+  }
+  function editMacroDialog(sh, macro, done) {
+    const isNew = !macro; macro = macro || { id: N.uid(), name: '', formula: '1d20 + @STR + @PB', kind: 'hit' };
+    const m = modal(isNew ? 'New macro' : 'Edit macro');
+    const name = el('input', { class: 'grow', value: macro.name, placeholder: 'Button name, e.g. Greataxe' });
+    const f = el('input', { class: 'grow mono', value: macro.formula });
+    const kind = el('select', null, ...[['hit', 'Attack roll (adds attack toggles)'], ['dmg', 'Damage roll (adds damage toggles)'], ['check', 'Ability check (adds check toggles)'], ['', 'Other roll (no toggles)']].map(([v, l]) => el('option', { value: v, text: l, selected: macro.kind === v })));
+    const preview = el('div', { class: 'mono dim', style: 'font-size:.85rem;min-height:1.2em' });
+    const upd = () => { try { const r = resolveFormula(sh, f.value); N.roll(r); preview.textContent = '= ' + r; preview.style.color = ''; } catch (e) { preview.textContent = e.message || 'Not a valid roll yet'; preview.style.color = 'var(--red)'; } };
+    f.oninput = upd; upd();
+    m.append(el('div', { class: 'col' }, name, f, preview, kind,
+      el('div', { class: 'dim', style: 'font-size:.8rem;line-height:1.6' }, 'Examples: ', el('span', { class: 'mono', text: '2d20kh1 + @DEX + @PB' }), ' (advantage) · ', el('span', { class: 'mono', text: '1d12 + @STR' }), ' · ', el('span', { class: 'mono', text: '8d6' }), ' · ', el('span', { class: 'mono', text: '1d20 + @{Sleight of Hand}' }),
+        el('br'), 'Tokens: @STR…@CHA (modifiers), @WIS_SAVE, @PB, @LVL, any skill, @SPELL, @DC, @INIT, @AC. 2d20kh1 = advantage, 2d20kl1 = disadvantage, 4d6dl1 = drop the lowest.')),
+      el('div', { class: 'row', style: 'margin-top:12px' },
+        isNew ? null : el('button', { class: 'danger', text: 'Delete', onclick: () => { sh.macros = sh.macros.filter(x => x.id !== macro.id); saveSheetNow(sh); closeModal(); if (done) done(); } }),
+        el('div', { class: 'grow' }),
+        el('button', { class: 'primary', text: 'Save', onclick: () => { try { N.roll(resolveFormula(sh, f.value)); } catch (e) { toast(e.message || 'Not a valid roll', true); return; } macro.name = name.value.trim() || 'Roll'; macro.formula = f.value; macro.kind = kind.value; sh.macros = sh.macros || []; if (isNew) sh.macros.push(macro); saveSheetNow(sh); closeModal(); if (done) done(); } })));
+    setTimeout(() => name.focus(), 0);
+  }
+  function runMacro(sh, mc) { rollWithMods(sh, mc.formula, sh.name + ': ' + mc.name, mc.kind); }
+
+  // macro bar above the chat box: pick one of your characters, click its macros, flip its toggles
+  let macroChipsOpen = false;
+  function renderMacroBar() {
+    const bar = $('#macrobar'); if (!bar) return; bar.textContent = '';
+    if (!S) return;
+    const mine = mySheets();
+    if (!mine.length) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    const key = 'tf-active-sheet-' + S.id; let cur = S.sheets[LS.get(key, '')]; if (!cur || !canEditSheet(cur)) cur = mine[0];
+    const sel = el('select', { style: 'max-width:140px;font-size:.8rem;padding:2px 4px', onchange: e => { LS.set(key, e.target.value); renderMacroBar(); renderAmmoBar(); } }, ...mine.map(x => el('option', { value: x.id, text: x.name, selected: x.id === cur.id })));
+    const sh = N.clone(cur);
+    const macros = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...(sh.macros || []).map(mc => el('button', { class: 'small primary', style: 'text-transform:none', title: mc.formula, text: '▶ ' + mc.name, onclick: () => runMacro(sh, mc), oncontextmenu: e => { e.preventDefault(); editMacroDialog(sh, mc, renderMacroBar); } })),
+      el('button', { class: 'small ghost', text: '+ Macro', title: 'Make a roll button', onclick: () => editMacroDialog(sh, null, renderMacroBar) }),
+      el('button', { class: 'small pink', text: '🎯 Attack', title: 'Attack your target (pick one with the 🎯 tool or right-click → Target)', onclick: () => openAttack() }),
+      el('button', { class: 'small ghost', text: '🛡 Save…', title: 'Roll a saving throw', onclick: () => quickSave(sh) }));
+    const on = (sh.mods || []).filter(m => m.on);
+    bar.append(...[el('div', { class: 'row', style: 'gap:6px' }, sel, macros),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px;margin-top:4px' },
+        el('button', { class: 'small' + (macroChipsOpen ? ' primary' : ' ghost'), text: '⚙ Toggles' + (on.length ? ' (' + on.length + ' on)' : ''), onclick: () => { macroChipsOpen = !macroChipsOpen; renderMacroBar(); } }),
+        ...(macroChipsOpen ? [] : on.map(m => el('span', { class: 'badge b-vis', style: 'color:var(--p)', text: m.name + ' ' + modValue(sh, m) })))),
+      macroChipsOpen ? el('div', { style: 'margin-top:4px' }, modChips(sh, true, () => { saveSheetNow(sh); setTimeout(renderMacroBar, 30); }), el('button', { class: 'small ghost', style: 'margin-top:4px', text: 'Edit toggles…', onclick: () => editModsDialog(sh, renderMacroBar) })) : null].filter(Boolean));
+  }
+  function quickSave(sh) {
+    const m = modal('Saving throw: ' + sh.name);
+    const dc = el('input', { type: 'number', placeholder: 'DC (optional)', style: 'width:120px' });
+    m.append(el('div', { class: 'row' }, el('label', { text: 'DC' }), dc), el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:10px' }, ...N.ABILS.map(a => el('button', { class: 'primary', text: a + ' ' + sign(N.saveBonus(sh, a, ED())), onclick: () => { closeModal(); rollWithMods(sh, N.d20(advState) + sign(N.saveBonus(sh, a, ED())), sh.name + ': ' + N.ABIL_NAMES[a] + ' save' + advLabel(advState), 'save', dc.value ? { dc: Number(dc.value) } : {}); } }))),
+      el('div', { style: 'margin-top:10px' }, advBar()));
+  }
+
+  // apply a damage roll from chat to any creature you control
+  function applyDamageDialog(msg) {
+    const targets = Object.values(S.sheets).filter(x => canEditSheet(x));
+    if (!targets.length) return toast('There are no creatures you can apply damage to', true);
+    const m = modal('Apply damage: ' + msg.roll.total);
+    const dmg = el('input', { type: 'number', value: msg.roll.total, style: 'width:90px' });
+    const sel = selected && activeMap() && activeMap().tokens[selected] && activeMap().tokens[selected].sheetId;
+    const tgt = el('select', { class: 'grow' }, ...targets.map(x => el('option', { value: x.id, text: x.name + ' (' + x.hp.cur + '/' + N.hpMax(x, ED()) + ' HP)', selected: x.id === sel || (targetId && activeMap() && activeMap().tokens[targetId] && activeMap().tokens[targetId].sheetId === x.id) })));
+    const type = el('select', null, el('option', { value: '', text: 'untyped' }), ...N.DAMAGE_TYPES.map(t => el('option', { value: t, text: t, selected: msg.dtype === t })));
+    const half = el('input', { type: 'checkbox' });
+    const calc = el('div', { class: 'mono', style: 'background:var(--field);border:1px solid var(--line);padding:10px;margin:10px 0;line-height:1.7;white-space:pre-wrap' });
+    const compute = () => {
+      const sh = S.sheets[tgt.value]; if (!sh) return null;
+      let d = Math.max(0, Number(dmg.value) || 0); const lines = ['Damage rolled        ' + d];
+      if (half.checked) { d = Math.floor(d / 2); lines.push('Half (made the save)  ' + d); }
+      const sc = N.damageScale(sh, type.value, false); const final = Math.floor(d * sc.k); if (sc.why) lines.push(sc.why + '  → ' + final);
+      const after = Math.max(0, sh.hp.cur - Math.max(0, final - sh.hp.temp));
+      lines.push('Hit points           ' + sh.hp.cur + (sh.hp.temp ? ' (+' + sh.hp.temp + ' temp)' : '') + ' → ' + after + ' / ' + N.hpMax(sh, ED()));
+      calc.textContent = lines.join('\n'); return { sh, final };
+    };
+    [dmg, tgt, type, half].forEach(x => x.addEventListener('input', compute));
+    m.append(el('div', { class: 'col' }, el('div', { class: 'row' }, el('label', { text: 'Damage' }), dmg, el('label', { text: 'Type' }), type), el('div', { class: 'row' }, el('label', { text: 'Target' }), tgt), el('label', { class: 'row' }, half, 'Half damage (the target made its saving throw)')), calc,
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
+        el('button', { class: 'pink', text: 'Apply damage', onclick: () => { const r = compute(); if (!r) return; request({ type: 'hp', id: r.sh.id, mode: 'dmg', amount: half.checked ? Math.floor((Number(dmg.value) || 0) / 2) : Number(dmg.value) || 0, dtype: type.value, crit: !!msg.crit }); closeModal(); } })));
+    compute();
+  }
+
+  // ================= LIBRARY: core rules (every game), homebrew (this game), your own books, quick reference =================
+  // Core rules: the free System Reference Document (SRD 5.1 for 2014, SRD 5.2 for 2024, both CC-BY-4.0), downloaded once onto
+  // this computer and used by every game. Homebrew: imported per game (Homebrewery links, pasted text or files).
+  const SRD_BASE = 'https://www.dnd5eapi.co';
+  const CORE_CATS = {
+    '2014': [['spells', 'Spells'], ['monsters', 'Monsters'], ['magic-items', 'Magic items'], ['equipment', 'Equipment'], ['conditions', 'Conditions'], ['classes', 'Classes'], ['races', 'Races'], ['feats', 'Feats'], ['backgrounds', 'Backgrounds'], ['rule-sections', 'Rules']],
+    '2024': [['spells', 'Spells'], ['monsters', 'Monsters'], ['magic-items', 'Magic items'], ['equipment', 'Equipment'], ['conditions', 'Conditions'], ['classes', 'Classes'], ['species', 'Species'], ['feats', 'Feats'], ['backgrounds', 'Backgrounds'], ['weapon-mastery-properties', 'Weapon mastery']]
+  };
+  const core = {}; // core[ed][cat] = [{ index, name, data }]
+  async function coreLoad(ed) {
+    if (core[ed]) return core[ed]; core[ed] = {};
+    try { const all = await DB.all('core'); for (const r of all) if (r.ed === ed) core[ed][r.cat] = r.items; } catch (e) { }
+    return core[ed];
+  }
+  const useCore = () => !S || !S.settings || S.settings.coreBooks !== false;
+  async function getText(url) {
+    if (DESKTOP && window.tfDesktop.fetchText) return await window.tfDesktop.fetchText(url);
+    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.text();
+  }
+  async function getJSON(url) { return JSON.parse(await getText(url)); }
+  let coreBusy = false;
+  async function coreDownload(ed, onProgress) {
+    if (coreBusy) return; coreBusy = true;
+    try {
+      await coreLoad(ed); let done = 0;
+      for (const [cat, label] of CORE_CATS[ed]) {
+        let list; try { list = await getJSON(SRD_BASE + '/api/' + ed + '/' + cat); } catch (e) { if (cat === 'rule-sections' || cat === 'weapon-mastery-properties') continue; throw new Error("Couldn't reach the free rules site (" + e.message + '). Check your internet connection.'); }
+        const res = list.results || []; const items = new Array(res.length); let i = 0;
+        const worker = async () => { while (i < res.length) { const k = i++; const it = res[k]; try { items[k] = { index: it.index, name: it.name, data: await getJSON(SRD_BASE + it.url) }; } catch (e) { items[k] = { index: it.index, name: it.name, data: null }; } if (onProgress) onProgress(label, k + 1, res.length, done); } };
+        await Promise.all([1, 2, 3, 4, 5, 6].map(worker));
+        const keep = items.filter(x => x && x.data);
+        core[ed][cat] = keep; await DB.put({ id: ed + ':' + cat, ed, cat, items: keep, at: Date.now() }, 'core');
+        done++;
+      }
+      LS.set('tf-core-' + ed, Date.now());
+    } finally { coreBusy = false; }
+  }
+  // everything you can look up in this game: core rules (if on) + homebrew
+  let brewCache = new Map(); // homebrew id → parsed
+  function brewParsed(d) { const c = brewCache.get(d.id); if (c && c.at === d.updatedAt) return c.p; const p = N.parseBrew(d.text); brewCache.set(d.id, { at: d.updatedAt, p }); return p; }
+  function homebrewDocs() { return S ? Object.values(N.upgrade(S).homebrew).sort((a, b) => a.addedAt - b.addedAt) : []; }
+  function coreSpellInfo(name) {
+    const n = String(name || '').trim().toLowerCase(); if (!n) return null;
+    for (const d of homebrewDocs()) { const sp = brewParsed(d).spells.find(x => x.name.toLowerCase() === n); if (sp) return { level: sp.level, conc: /concentration/i.test(sp.md), ritual: /ritual/i.test(sp.md) }; }
+    const list = useCore() && core[ED()] && core[ED()].spells; const hit = list && list.find(x => x.name.toLowerCase() === n);
+    return hit ? { level: hit.data.level, conc: !!hit.data.concentration, ritual: !!hit.data.ritual } : null;
+  }
+  function coreSpellLevel(name) { const i = coreSpellInfo(name); return i ? i.level : null; }
+  function spellNameList() {
+    const names = new Set(); if (useCore() && core[ED()] && core[ED()].spells) core[ED()].spells.forEach(x => names.add(x.name));
+    homebrewDocs().forEach(d => brewParsed(d).spells.forEach(x => names.add(x.name)));
+    return el('datalist', { id: 'tfSpellNames' }, ...[...names].sort().map(n => el('option', { value: n })));
+  }
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => { coreLoad('2014'); coreLoad('2024'); }); else setTimeout(() => { coreLoad('2014'); coreLoad('2024'); }, 1500);
+  // show one rule / spell / item by name (homebrew first, then the core rules)
+  async function showRule(name, cat) {
+    const n = String(name || '').trim().toLowerCase();
+    for (const d of homebrewDocs()) { const p = brewParsed(d); const hit = [...p.spells, ...p.items].find(x => x.name.toLowerCase() === n) || p.sections.find(x => x.title.toLowerCase() === n); if (hit) return ruleModal(hit.name || hit.title, N.mdToHtml(hit.md), d.title); }
+    if (useCore()) { const c = await coreLoad(ED()); for (const [k] of CORE_CATS[ED()]) { if (cat && k !== cat && cat !== 'any') continue; const hit = (c[k] || []).find(x => x.name.toLowerCase() === n); if (hit) return ruleModal(hit.name, N.mdToHtml(N.srdToMarkdown(hit.data)), 'Core rules (SRD ' + (ED() === '2024' ? '5.2' : '5.1') + ')'); } }
+    toast('"' + name + '" isn\'t in the core rules or this game\'s homebrew' + (useCore() && !LS.get('tf-core-' + ED(), 0) ? '. Download the core rules in the Books tab.' : ''), true);
+  }
+  function ruleModal(title, html, from) {
+    const m = modal(title, true);
+    const body = el('div', { class: 'brew' }); body.innerHTML = html;
+    m.append(body, el('div', { class: 'row', style: 'margin-top:10px' }, el('span', { class: 'dim grow', style: 'font-size:.78rem', text: from || '' }),
+      el('button', { class: 'small', text: 'Share to chat', onclick: () => { request({ type: 'chat', text: '📖 ' + title + ': ' + body.textContent.replace(/\s+/g, ' ').slice(0, 1500) }); toast('Shared'); } })));
+  }
+
+  // ---- your own PDF books (kept on this computer, available in every game) ----
+  const BOOK_LINES = { '2014': 'Core books · 2014 rules', '2024': 'Core books · 2024 rules', other: 'Other books & settings' };
+  let pdfLib = null;
+  function loadPdfLib() {
+    if (pdfLib) return Promise.resolve(pdfLib);
+    const tryLoad = (src, worker) => new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = () => window.pdfjsLib ? res(worker) : rej(); sc.onerror = rej; document.head.appendChild(sc); });
+    return tryLoad('pdf.min.js', 'pdf.worker.min.js')
+      .catch(() => tryLoad('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'))
+      .then(worker => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = worker; pdfLib = window.pdfjsLib; return pdfLib; });
+  }
+  const bookList = () => LS.get('tf-books', []);
+  const saveBookList = l => LS.set('tf-books', l);
+  const openPdfs = new Map();
+  async function getPdf(id) {
+    if (openPdfs.has(id)) return openPdfs.get(id);
+    const rec = await DB.get(id, 'books'); if (!rec) throw new Error('That book is no longer on this computer');
+    const lib = await loadPdfLib();
+    const pdf = await lib.getDocument({ data: new Uint8Array(rec.data), isEvalSupported: false, disableFontFace: false }).promise;
+    openPdfs.set(id, pdf); return pdf;
+  }
+  async function bookText(id, onProgress) {
+    const cached = await DB.get(id, 'booktext').catch(() => null); if (cached) return cached.pages;
+    const pdf = await getPdf(id); const pages = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const pg = await pdf.getPage(i); const tc = await pg.getTextContent();
+      pages.push(tc.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('').replace(/[ \t]+/g, ' '));
+      if (onProgress && i % 5 === 0) onProgress(i, pdf.numPages);
+    }
+    await DB.put({ id, pages }, 'booktext').catch(() => { });
+    return pages;
+  }
+  function addBookFiles(line) {
+    const inp = el('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true });
+    inp.onchange = async () => {
+      for (const f of inp.files) {
+        const id = N.uid(); toast('Adding ' + f.name + '…');
+        try { await DB.put({ id, data: await f.arrayBuffer() }, 'books'); }
+        catch (e) { toast('Not enough space on this computer for ' + f.name, true); continue; }
+        const l = bookList(); l.push({ id, name: f.name.replace(/\.pdf$/i, ''), line, size: f.size, added: Date.now() }); saveBookList(l);
+      }
+      renderBooks();
+    };
+    inp.click();
+  }
+
+  // ---- the Books tab ----
+  function renderBooks() {
+    const box = $('#booksPane'); if (!box) return; box.textContent = '';
+    const E = ED();
+    const q = el('input', { class: 'grow', placeholder: 'Search core rules, homebrew and your books, e.g. fireball, grappled' });
+    const results = el('div', { class: 'col' });
+    const doSearch = async () => {
+      const term = q.value.trim().toLowerCase(); results.textContent = ''; if (term.length < 3) return;
+      const status = el('div', { class: 'dim', style: 'font-size:.8rem', text: 'Searching…' }); results.append(status); let hits = 0;
+      const add = (title, sub, fn) => { if (hits >= 80) return; hits++; results.append(el('div', { class: 'entry', style: 'flex-direction:column;align-items:flex-start', onclick: fn }, el('div', { style: 'color:var(--p);font-weight:700;font-size:.85rem', text: title }), el('div', { class: 'dim', style: 'font-size:.78rem', text: sub }))); };
+      for (const d of homebrewDocs()) { const p = brewParsed(d);
+        for (const s of p.sections) { const t = N.plain(s.md); const at = t.toLowerCase().indexOf(term); if (at >= 0 || s.title.toLowerCase().includes(term)) add(s.title, d.title + ' · ' + (at >= 0 ? '…' + t.slice(Math.max(0, at - 50), at + 80).replace(/\s+/g, ' ') + '…' : 'section'), () => openBrew(d.id, s.title)); } }
+      if (useCore()) { const c = await coreLoad(E); for (const [k, label] of CORE_CATS[E]) for (const it of (c[k] || [])) if (it.name.toLowerCase().includes(term)) add(it.name, 'Core rules · ' + label, () => ruleModal(it.name, N.mdToHtml(N.srdToMarkdown(it.data)), 'Core rules (SRD)')); }
+      for (const b of bookList()) { if (b.url) continue; let pages; try { pages = await bookText(b.id, (i, n) => { status.textContent = 'Reading ' + b.name + ' for the first time… page ' + i + '/' + n; }); } catch (e) { continue; }
+        pages.forEach((t, i) => { const at = t.toLowerCase().indexOf(term); if (at >= 0) add(b.name + ' · page ' + (i + 1), '…' + t.slice(Math.max(0, at - 60), at + term.length + 90).replace(/\s+/g, ' ') + '…', () => openReader(b.id, i + 1, term)); }); }
+      status.textContent = hits ? hits + (hits >= 80 ? '+' : '') + ' result' + (hits === 1 ? '' : 's') : 'Nothing found.';
+    };
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+    box.append(el('div', { class: 'row' }, q, el('button', { text: 'Go', onclick: doSearch })), results);
+    // rule set
+    box.append(el('div', { class: 'section-h', text: 'Rules for this game' }),
+      el('div', { class: 'row', style: 'flex-wrap:wrap' }, ...Object.entries(N.EDITIONS).map(([k, l]) => el('button', { class: (E === k ? 'primary' : 'ghost') + ' grow', text: l, disabled: !isGM() && E !== k, title: isGM() ? 'Switch this game to the ' + k + ' rules' : 'The DM picks the rules', onclick: () => { if (isGM() && E !== k) askConfirm('Switch to the ' + k + ' rules?', 'Exhaustion, weapon mastery, quick reference and core rules lookups follow the rule set. Character sheets keep their numbers.', 'Switch', () => { request({ type: 'meta', edition: k }); toast('This game now uses the ' + k + ' rules'); }); } }))),
+      el('div', { class: 'row' }, el('button', { class: 'grow', text: '📜 Quick reference (' + E + ')', onclick: () => openQuickRef(E) })));
+    // core library
+    const have = core[E] || {}; const count = Object.values(have).reduce((a, l) => a + l.length, 0); const when = LS.get('tf-core-' + E, 0);
+    const prog = el('div', { class: 'dim', style: 'font-size:.8rem' });
+    box.append(el('div', { class: 'section-h', text: 'Core rules · every game (SRD ' + (E === '2024' ? '5.2' : '5.1') + ')' }),
+      isGM() ? el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: useCore(), onchange: e => request({ type: 'meta', settings: { coreBooks: e.target.checked } }) }), 'Use the core rules in this game (switch off for a fully custom setting)') : null,
+      count ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...CORE_CATS[E].filter(([k]) => have[k] && have[k].length).map(([k, l]) => el('button', { class: 'small', text: l + ' (' + have[k].length + ')', onclick: () => openCoreList(E, k, l) })))
+        : el('p', { class: 'dim', style: 'font-size:.85rem', text: 'Not downloaded on this computer yet. It takes a minute and is kept for every game.' }),
+      el('div', { class: 'row' }, el('button', { class: count ? 'ghost grow' : 'primary grow', text: count ? '⟳ Update core rules' + (when ? ' (got ' + ago(when) + ')' : '') : '⬇ Download the core rules (' + E + ')', onclick: async () => {
+        try { prog.textContent = 'Starting…'; await coreDownload(E, (label, i, n) => { prog.textContent = 'Downloading ' + label + '… ' + i + ' / ' + n; }); toast('Core rules ready'); renderBooks(); } catch (e) { prog.textContent = ''; toast(e.message, true); } } })), prog);
+    // homebrew
+    const docs = homebrewDocs();
+    box.append(el('div', { class: 'section-h', text: 'Homebrew · this game only' }));
+    if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'pink grow', text: '⇩ Import homebrew…', title: 'From a Homebrewery link, a file, or pasted text', onclick: openBrewImport })));
+    if (!docs.length) box.append(el('div', { class: 'dim', style: 'font-size:.85rem', text: isGM() ? 'Bring in your own rules, classes, monsters and settings from The Homebrewery.' : 'The DM hasn\'t shared any homebrew yet.' }));
+    for (const d of docs) {
+      const p = brewParsed(d);
+      box.append(el('div', { class: 'entry' }, el('span', { text: '📗' }), el('span', { class: 'nm', text: d.title, onclick: () => openBrew(d.id) }),
+        el('span', { class: 'dim', style: 'font-size:.72rem', text: p.sections.length + ' sections' + (p.monsters.length ? ' · ' + p.monsters.length + ' monsters' : '') }),
+        isGM() ? el('button', { class: 'small' + (d.vis === 'all' ? ' primary' : ' ghost'), text: d.vis === 'all' ? '👁 shared' : '🔒 DM only', title: 'Show or hide this homebrew from the players', onclick: () => request({ type: 'homebrew.vis', id: d.id, vis: d.vis === 'all' ? 'gm' : 'all' }) }) : null,
+        isGM() ? el('button', { class: 'small ghost', text: '⟳', title: 'Download the newest version again', disabled: !d.url, onclick: () => importBrewLink(d.url, d.id) }) : null,
+        isGM() ? el('button', { class: 'small ghost danger', text: '✕', onclick: () => askConfirm('Remove "' + d.title + '" from this game?', 'Monsters already added to the game stay.', 'Remove', () => request({ type: 'homebrew.delete', id: d.id })) }) : null));
+    }
+    // own books
+    box.append(el('div', { class: 'section-h', text: 'My books · every game (PDFs on this computer)' }));
+    const books = bookList();
+    for (const [line, label] of Object.entries(BOOK_LINES)) {
+      const inLine = books.filter(b => b.line === line || (line === 'other' && !BOOK_LINES[b.line]));
+      box.append(el('div', { class: 'folder' },
+        el('div', { class: 'fh' }, el('span', { class: 'grow', text: label }), el('span', { class: 'dim', text: String(inLine.length) }),
+          el('button', { class: 'small', text: '+ PDF', title: 'Add your own PDF copy of a book', onclick: ev => { ev.stopPropagation(); addBookFiles(line); } }),
+          el('button', { class: 'small ghost', text: '+ Link', title: 'Add a link (opens in your web browser)', onclick: ev => { ev.stopPropagation(); askText('Link to the book (https://…)', '', u => { if (!/^https:\/\//.test(u)) return toast('Links must start with https://', true); askText('Name for this book', '', n => { const l = bookList(); l.push({ id: N.uid(), name: n || u, line, url: u, added: Date.now() }); saveBookList(l); renderBooks(); }); }); } })),
+        el('div', { class: 'fb' }, ...(inLine.length ? inLine.map(b => el('div', { class: 'entry', onclick: () => b.url ? window.open(b.url, '_blank', 'noopener') : openReader(b.id, 1) },
+          el('span', { text: b.url ? '🔗' : '📕' }), el('span', { class: 'nm', text: b.name }), b.size ? el('span', { class: 'dim', style: 'font-size:.72rem', text: Math.round(b.size / 1048576) + ' MB' }) : null,
+          el('button', { class: 'small ghost', text: '✎', onclick: ev => { ev.stopPropagation(); askText('Rename book', b.name, n => { const l = bookList(); const x = l.find(y => y.id === b.id); if (x) x.name = n; saveBookList(l); renderBooks(); }); } }),
+          el('button', { class: 'small ghost danger', text: '✕', onclick: ev => { ev.stopPropagation(); askConfirm('Remove "' + b.name + '"?', 'It is removed from this computer only.', 'Remove', () => { saveBookList(bookList().filter(x => x.id !== b.id)); DB.del(b.id, 'books').catch(() => { }); DB.del(b.id, 'booktext').catch(() => { }); openPdfs.delete(b.id); renderBooks(); }); } })))
+          : [el('div', { class: 'dim', style: 'font-size:.8rem', text: 'No books yet.' })]))));
+    }
+    box.append(el('p', { class: 'dim', style: 'font-size:.75rem', text: 'Core rules: System Reference Document 5.1 / 5.2 by Wizards of the Coast, CC-BY-4.0, via dnd5eapi.co. Your PDFs stay on this computer and each player adds their own. The quick reference is a short summary in our own words: your books and your DM have the final say.' }));
+  }
+  function openCoreList(ed, cat, label) {
+    const m = modal('Core rules · ' + label + ' (' + ed + ')', true);
+    const q = el('input', { class: 'grow', placeholder: 'Filter' }); const list = el('div', { class: 'pickgrid list' });
+    const items = (core[ed] && core[ed][cat]) || [];
+    const draw = () => { list.textContent = ''; const t = q.value.trim().toLowerCase(); let n = 0; for (const it of items) { if (t && !it.name.toLowerCase().includes(t)) continue; if (n++ > 400) break;
+      const sub = cat === 'spells' ? (it.data.level ? 'Level ' + it.data.level : 'Cantrip') : cat === 'monsters' ? 'CR ' + it.data.challenge_rating : cat === 'magic-items' && it.data.rarity ? it.data.rarity.name || '' : '';
+      list.append(el('button', { class: 'pick', onclick: () => cat === 'monsters' ? previewMonster(N.fromSRDMonster(it.data)) : ruleModal(it.name, N.mdToHtml(N.srdToMarkdown(it.data)), 'Core rules (SRD)') }, el('b', { text: it.name }), sub ? el('small', { class: 'dim', text: ' ' + sub }) : null)); } };
+    q.oninput = draw; draw(); m.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, q), list);
+  }
+
+  // ---- homebrew import & reader ----
+  function openBrewImport() {
+    const m = modal('Import homebrew');
+    const link = el('input', { class: 'grow', placeholder: 'https://homebrewery.naturalcrit.com/share/…' });
+    const ta = el('textarea', { style: 'width:100%;min-height:140px', placeholder: 'Or paste the homebrew text here (from the Homebrewery editor: select all, copy, paste)' });
+    const title = el('input', { class: 'grow', placeholder: 'Title (for pasted text or files)' });
+    m.append(el('div', { class: 'section-h', text: 'From a Homebrewery link' }), el('div', { class: 'row' }, link, el('button', { class: 'primary', text: 'Import', onclick: () => { if (!N.brewId(link.value)) return toast("That doesn't look like a Homebrewery link", true); closeModal(); importBrewLink(link.value); } })),
+      el('div', { class: 'section-h', text: 'Or paste / load a file' }), title, ta,
+      el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { text: 'Load .md / .txt file…', onclick: () => { const i = el('input', { type: 'file', accept: '.md,.txt,.markdown,text/*' }); i.onchange = async () => { const f = i.files[0]; if (!f) return; ta.value = await f.text(); if (!title.value) title.value = f.name.replace(/\.[^.]+$/, ''); }; i.click(); } }),
+        el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Add to this game', onclick: () => { if (!ta.value.trim()) return toast('Paste some text first', true); addBrew({ title: title.value.trim() || guessTitle(ta.value), text: ta.value }); closeModal(); } })),
+      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Homebrew belongs to this game only: other games keep their own. It starts hidden from players; click 🔒 in the Books tab to share it. Monster stat blocks become ready-to-use monsters in the Monster library.' }));
+  }
+  function guessTitle(text) { const t = N.parseBrew(text).sections.find(s => s.level <= 2 && s.title !== 'Start'); return t ? t.title : 'Homebrew'; }
+  async function importBrewLink(url, replaceId) {
+    const id = N.brewId(url); if (!id) return toast("That doesn't look like a Homebrewery link", true);
+    toast('Downloading homebrew…');
+    let text;
+    try { text = await getText('https://homebrewery.naturalcrit.com/download/' + id); }
+    catch (e) {
+      const m = modal("Couldn't download it here");
+      m.append(el('p', { text: 'Web browsers block downloading straight from the Homebrewery. The Table Forge app can, or you can copy it yourself:' }),
+        el('ol', { class: 'steps' }, el('li', null, 'Open ', el('a', { href: 'https://homebrewery.naturalcrit.com/source/' + id, target: '_blank', rel: 'noopener', text: 'the homebrew\'s source page' }), '.'), el('li', { text: 'Select all the text (Ctrl+A) and copy it (Ctrl+C).' }), el('li', { text: 'Click Import homebrew again and paste it in the box.' })));
+      return;
+    }
+    const meta = text.match(/^```metadata[\s\S]*?```/); if (meta) text = text.slice(meta[0].length);
+    addBrew({ id: replaceId || ('hb' + id).slice(0, 24), title: (replaceId && S.homebrew[replaceId] && S.homebrew[replaceId].title) || guessTitle(text), text, url: 'https://homebrewery.naturalcrit.com/share/' + id });
+  }
+  function addBrew(doc) {
+    if (doc.text.length > 4000000) { toast('That homebrew is very big: only the first 4 MB of text was kept', true); doc.text = doc.text.slice(0, 4000000); }
+    request({ type: 'homebrew.add', doc }); const p = N.parseBrew(doc.text);
+    toast('Added "' + doc.title + '": ' + p.sections.length + ' sections' + (p.monsters.length ? ', ' + p.monsters.length + ' monsters' : '') + (p.spells.length ? ', ' + p.spells.length + ' spells' : ''));
+    setTimeout(renderBooks, 200);
+  }
+  function openBrew(id, section) {
+    const d = S.homebrew[id]; if (!d) return; const p = brewParsed(d);
+    const m = modal(d.title, true); m.style.width = 'min(1400px,100%)';
+    const view = el('div', { class: 'brew', style: 'flex:1;min-width:0;max-height:76vh;overflow:auto' });
+    const show = s => { view.innerHTML = N.mdToHtml(s.md); view.scrollTop = 0; $$('.toc .on', m).forEach(x => x.classList.remove('on')); const b = toc.querySelector('[data-t="' + CSS.escape(s.title) + '"]'); if (b) b.classList.add('on'); };
+    const q = el('input', { class: 'grow', placeholder: 'Search this homebrew' });
+    const toc = el('div', { class: 'toc' });
+    const drawToc = () => { toc.textContent = ''; const t = q.value.trim().toLowerCase();
+      for (const s of p.sections) { if (t && !(s.title + ' ' + s.md).toLowerCase().includes(t)) continue; toc.append(el('div', { class: 'entry', 'data-t': s.title, style: 'padding:3px 6px;border:0;margin-left:' + ((s.level - 1) * 12) + 'px', text: s.title, onclick: () => show(s) })); }
+      if (p.monsters.length) { toc.append(el('div', { class: 'section-h', text: 'Monsters (' + p.monsters.length + ')' })); for (const mo of p.monsters) toc.append(el('div', { class: 'entry', style: 'padding:3px 6px;border:0', text: '🐉 ' + mo.name, onclick: () => previewMonster(mo) })); } };
+    q.oninput = drawToc; drawToc();
+    m.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, q, d.url ? el('a', { href: d.url, target: '_blank', rel: 'noopener', class: 'small', text: 'Open on the Homebrewery' }) : null,
+      isGM() ? el('button', { class: 'small ghost', text: 'Download text', onclick: () => { const b = new Blob([d.text], { type: 'text/markdown' }); const a = el('a', { href: URL.createObjectURL(b), download: d.title.replace(/[^\w-]+/g, '_') + '.md' }); document.body.appendChild(a); a.click(); a.remove(); } }) : null),
+      el('div', { class: 'row', style: 'align-items:flex-start;gap:12px' }, el('div', { style: 'width:280px;flex:none;max-height:76vh;overflow:auto;border-right:1px solid var(--line);padding-right:8px;font-size:.85rem' }, toc), view));
+    show(p.sections.find(s => s.title === section) || p.sections[0] || { title: '', md: '' });
+  }
+  async function openReader(id, page, highlight) {
+    const meta = bookList().find(b => b.id === id); if (!meta) return;
+    const m = modal(meta.name, true); m.style.width = 'min(1400px,100%)';
+    const toc = el('div', { style: 'width:280px;flex:none;max-height:78vh;overflow:auto;border-right:1px solid var(--line);padding-right:8px;font-size:.85rem' }, el('div', { class: 'dim', text: 'Loading…' }));
+    const canvas = el('canvas', { style: 'max-width:100%;border:1px solid var(--line);background:#fff' });
+    const pnum = el('input', { type: 'number', min: 1, style: 'width:70px' }); const total = el('span', { class: 'dim' });
+    let pdf, cur = page || 1, zoom = LS.get('tf-reader-zoom', 1.4), rendering = null;
+    const view = el('div', { style: 'flex:1;min-width:0;max-height:78vh;overflow:auto;text-align:center' }, canvas);
+    const go = async n => {
+      if (!pdf) return; cur = Math.max(1, Math.min(pdf.numPages, n)); pnum.value = cur;
+      const pg = await pdf.getPage(cur); const vp = pg.getViewport({ scale: zoom * (window.devicePixelRatio || 1) });
+      canvas.width = vp.width; canvas.height = vp.height; canvas.style.width = (vp.width / (window.devicePixelRatio || 1)) + 'px';
+      if (rendering) { try { rendering.cancel(); } catch (e) { } }
+      rendering = pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp }); try { await rendering.promise; } catch (e) { } view.scrollTop = 0;
+    };
+    const findIn = el('input', { class: 'grow', placeholder: 'Search this book', value: highlight || '' });
+    const findRes = el('div', { class: 'col', style: 'gap:2px;margin:6px 0' });
+    const doFind = async () => {
+      const term = findIn.value.trim().toLowerCase(); findRes.textContent = ''; if (term.length < 3) return;
+      findRes.append(el('div', { class: 'dim', text: 'Searching…' }));
+      const pages = await bookText(id, (i, n) => { findRes.firstChild.textContent = 'Reading page ' + i + '/' + n + '…'; }); findRes.textContent = '';
+      let n = 0; pages.forEach((t, i) => { if (n < 80 && t.toLowerCase().includes(term)) { n++; findRes.append(el('button', { class: 'small ghost', style: 'text-align:left;text-transform:none', text: 'p.' + (i + 1) + ' ' + t.slice(Math.max(0, t.toLowerCase().indexOf(term) - 20), t.toLowerCase().indexOf(term) + 40).replace(/\s+/g, ' '), onclick: () => go(i + 1) })); } });
+      if (!n) findRes.append(el('div', { class: 'dim', text: 'Not found' }));
+    };
+    findIn.addEventListener('keydown', e => { if (e.key === 'Enter') doFind(); });
+    m.append(el('div', { class: 'row', style: 'flex-wrap:wrap;margin-bottom:8px' },
+      el('button', { text: '◀', onclick: () => go(cur - 1) }), el('span', { text: 'Page' }), pnum, el('span', null, '/ ', total), el('button', { text: '▶', onclick: () => go(cur + 1) }),
+      el('button', { class: 'small', text: '−', onclick: () => { zoom = Math.max(0.5, zoom - 0.2); LS.set('tf-reader-zoom', zoom); go(cur); } }), el('button', { class: 'small', text: '+', onclick: () => { zoom = Math.min(4, zoom + 0.2); LS.set('tf-reader-zoom', zoom); go(cur); } }),
+      el('div', { class: 'grow' }), findIn, el('button', { text: 'Find', onclick: doFind })),
+      el('div', { class: 'row', style: 'align-items:flex-start;gap:12px' }, el('div', { class: 'col', style: 'width:280px;flex:none;gap:0' }, findRes, toc), view));
+    pnum.onchange = () => go(Number(pnum.value));
+    try { pdf = await getPdf(id); } catch (e) { toc.textContent = e.message || 'Could not open this PDF'; return; }
+    total.textContent = String(pdf.numPages);
+    go(cur); if (highlight) doFind();
+    toc.textContent = '';
+    const outline = await pdf.getOutline().catch(() => null);
+    if (!outline || !outline.length) { toc.append(el('div', { class: 'dim', text: 'This PDF has no chapter list. Use search instead.' })); return; }
+    const pageOf = async dest => { try { const d = typeof dest === 'string' ? await pdf.getDestination(dest) : dest; return d ? (await pdf.getPageIndex(d[0])) + 1 : null; } catch (e) { return null; } };
+    const draw = (items, depth, into) => { for (const it of items) {
+      const b = el('div', { class: 'entry', style: 'padding:3px 6px;margin-left:' + (depth * 12) + 'px;border:0', text: it.title, onclick: async () => { const pg = await pageOf(it.dest); if (pg) go(pg); } });
+      into.append(b); if (it.items && it.items.length && depth < 3) draw(it.items, depth + 1, into); } };
+    toc.append(el('div', { class: 'section-h', text: 'Chapters' })); draw(outline, 0, toc);
+  }
+  // short rules summaries, written for this app in our own words (not copied from any book)
+  const QUICK_REF = {
+    '2014': [
+      ['The core roll', ['Roll a d20, add the modifier, compare with a target number (DC or AC). Meet it or beat it and you succeed.', 'Advantage: roll two d20s and keep the higher. Disadvantage: keep the lower. They cancel out, however many sources of each.', 'Typical DCs: very easy 5 · easy 10 · medium 15 · hard 20 · very hard 25 · nearly impossible 30.']],
+      ['Proficiency', ['Proficiency bonus: +2 at levels 1–4, +3 at 5–8, +4 at 9–12, +5 at 13–16, +6 at 17–20.', 'Add it to attacks with proficient weapons, spell attacks, proficient skills and saves, and spell save DCs. Expertise doubles it.']],
+      ['Combat turn', ['Initiative: d20 + Dexterity modifier. Highest goes first.', 'On your turn: move up to your speed, take one action, and maybe a bonus action. One reaction per round, on anyone\'s turn.', 'Actions: Attack, Cast a Spell, Dash, Disengage, Dodge, Help, Hide, Ready, Search, Use an Object.']],
+      ['Attacks', ['Attack roll: d20 + ability modifier + proficiency (if proficient). Hit if the total is at least the target\'s AC.', 'Melee uses Strength (Finesse weapons may use Dexterity). Ranged uses Dexterity.', 'Natural 20: always hits and is a critical (roll the damage dice twice). Natural 1: always misses.', 'Beyond normal range (up to long range): disadvantage. Ranged attack with an enemy next to you: disadvantage.']],
+      ['Cover', ['Half cover: +2 AC and Dexterity saves. Three-quarters cover: +5. Total cover: can\'t be targeted directly.']],
+      ['Damage & healing', ['Damage comes off hit points; temporary hit points go first and don\'t stack.', 'Resistance halves damage of that type, vulnerability doubles it, immunity ignores it.', 'At 0 HP you fall unconscious. If the leftover damage equals your maximum HP, you die outright.']],
+      ['Death saves', ['At 0 HP, roll a d20 at the start of each turn: 10+ is a success, under 10 a failure. Three successes: stable. Three failures: dead.', 'Natural 1 counts as two failures; natural 20 brings you back with 1 HP. Taking damage at 0 HP is a failure (a critical, two).']],
+      ['Concentration', ['Only one concentration spell at a time. When you take damage, make a Constitution save, DC 10 or half the damage (whichever is higher), or the spell ends.']],
+      ['Resting', ['Short rest (1 hour): spend Hit Dice to heal (roll + Constitution each).', 'Long rest (8 hours): regain all HP, spell slots and half your total Hit Dice (minimum 1). Reduces exhaustion by one level.']],
+      ['Exhaustion (6 levels)', ['1 disadvantage on ability checks · 2 speed halved · 3 disadvantage on attacks and saves · 4 HP maximum halved · 5 speed 0 · 6 death.']],
+      ['Conditions (short)', ['Blinded: can\'t see, attacks against have advantage, its attacks have disadvantage. Charmed: can\'t attack the charmer. Frightened: disadvantage while it can see the source, can\'t move closer.',
+        'Grappled: speed 0. Incapacitated: no actions or reactions. Invisible: attacks against have disadvantage, its attacks have advantage. Paralyzed / Stunned / Unconscious: incapacitated, fail Str and Dex saves, attacks against have advantage (hits within 5 ft are critical when paralyzed or unconscious).',
+        'Poisoned: disadvantage on attacks and checks. Prone: crawl or spend half your speed to stand; melee attacks against have advantage, ranged disadvantage. Restrained: speed 0, attacks against have advantage, its attacks and Dex saves have disadvantage. Petrified: turned to stone, resistance to all damage.']],
+      ['Movement', ['Each square is 5 feet. Difficult terrain costs double. Standing up from prone costs half your speed.', 'Leaving an enemy\'s reach provokes an opportunity attack unless you Disengage.']]
+    ],
+    '2024': [
+      ['The core roll (D20 Test)', ['Ability checks, saving throws and attack rolls are all "D20 Tests": d20 + modifiers against a DC or AC.', 'Advantage keeps the higher of two d20s, disadvantage the lower; one of each cancels out.', 'Heroic Inspiration lets you reroll any one die (and you must use the new roll).']],
+      ['Proficiency', ['Same table as before: +2 at levels 1–4 up to +6 at 17–20. Expertise doubles it for that skill.']],
+      ['Combat turn', ['Initiative: d20 + Dexterity modifier. Surprise now means disadvantage on initiative instead of losing a turn.', 'Move up to your speed, take one action and possibly one bonus action. One reaction per round.', 'Actions: Attack, Dash, Disengage, Dodge, Help, Hide, Influence, Magic, Ready, Search, Study, Utilize.']],
+      ['Attacks', ['d20 + ability modifier + proficiency against AC. Natural 20 hits and is a critical (double the damage dice); natural 1 misses.', 'Weapon mastery: classes that have it use their weapon\'s mastery property (Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex).', 'Unarmed strikes can deal damage, grapple or shove.']],
+      ['Weapon mastery (short)', ['Cleave: hit a second creature next to the first. Graze: on a miss, deal your ability modifier in damage. Nick: the extra light-weapon attack is part of the Attack action.',
+        'Push: push a Large or smaller target 10 ft. Sap: the target has disadvantage on its next attack. Slow: −10 ft speed until your next turn. Topple: the target makes a Con save or falls prone. Vex: advantage on your next attack against it.']],
+      ['Damage & healing', ['Temporary HP go first. Resistance halves, vulnerability doubles, immunity ignores.', 'At 0 HP you are unconscious and make death saves; leftover damage equal to your HP maximum kills outright.']],
+      ['Death saves', ['d20 each turn at 0 HP: 10+ success, under 10 failure; three of either decides. Natural 20 regains 1 HP; natural 1 is two failures.']],
+      ['Concentration', ['Constitution save when damaged: DC 10 or half the damage, whichever is higher, up to DC 30.']],
+      ['Resting', ['Short rest (1 hour): spend Hit Dice to heal. Long rest (8 hours): all HP and spell slots back, all spent Hit Dice back, and exhaustion drops by one.']],
+      ['Exhaustion (up to 6)', ['Each level: −2 to every D20 Test and −5 feet of speed. At level 6 you die. A long rest removes one level.']],
+      ['Conditions (short)', ['Mostly as before. Grappled: speed 0 and disadvantage on attacks against anyone but the grappler; escape with an Athletics or Acrobatics check against the grapple DC.',
+        'Invisible: you also have advantage on initiative and can\'t be seen by normal sight. Exhaustion is the stacking −2 version above.']],
+      ['Movement', ['Squares are 5 feet. Difficult terrain costs an extra foot per foot. Standing from prone costs half your speed.']]
+    ]
+  };
+  function rulesFor(line) { return (S && S.houseRules && S.houseRules[line]) || QUICK_REF[line] || QUICK_REF['2024']; }
+  function openQuickRef(line, editing) {
+    const custom = !!(S && S.houseRules && S.houseRules[line]);
+    const m = modal(N.EDITIONS[line] + ': quick reference' + (custom ? ' (house rules)' : ''), true);
+    if (editing && isGM()) return editQuickRef(m, line);
+    const q = el('input', { class: 'grow', placeholder: 'Filter, e.g. prone, concentration, cover' });
+    const body = el('div', { class: 'col', style: 'gap:12px' });
+    const draw = () => { body.textContent = ''; const t = q.value.trim().toLowerCase();
+      for (const [title, lines] of rulesFor(line)) { const ls = t ? lines.filter(x => (title + ' ' + x).toLowerCase().includes(t)) : lines; if (!ls.length) continue;
+        body.append(el('div', { class: 'box', style: 'border:1px solid var(--line);padding:10px' }, el('div', { class: 'section-h', style: 'margin:0 0 6px', text: title }), ...ls.map(x => el('div', { style: 'margin:3px 0;line-height:1.45;white-space:pre-wrap', text: x })))); }
+      if (!body.children.length) body.append(el('div', { class: 'dim', text: 'Nothing matches.' })); };
+    q.oninput = draw; draw();
+    m.append(el('div', { class: 'row', style: 'margin-bottom:10px' }, q,
+        isGM() ? el('button', { class: 'small pink', text: '✏ Edit rules', title: 'Change these rules for your game (players see your version)', onclick: () => openQuickRef(line, true) }) : null,
+        el('button', { class: 'small', text: line === '2014' ? 'Show 2024' : 'Show 2014', onclick: () => openQuickRef(line === '2014' ? '2024' : '2014') })), body,
+      el('p', { class: 'dim', style: 'font-size:.78rem;margin-top:12px', text: custom ? "These are your DM's house rules for this game." : 'A short summary written for Table Forge. For the full rules, open your rulebook or the core rules in the Books tab. Your DM\'s ruling always wins.' }));
+  }
+  function editQuickRef(m, line) {
+    const work = rulesFor(line).map(([t, ls]) => [t, ls.slice()]);
+    const body = el('div', { class: 'col', style: 'gap:10px' });
+    const draw = () => {
+      body.textContent = '';
+      work.forEach((sec, i) => {
+        const title = el('input', { class: 'grow', value: sec[0], placeholder: 'Section title', oninput: e => { sec[0] = e.target.value; } });
+        const ta = el('textarea', { style: 'width:100%;min-height:' + Math.min(260, 40 + sec[1].length * 38) + 'px;line-height:1.45', value: sec[1].join('\n'), placeholder: 'One rule per line', oninput: e => { sec[1] = e.target.value.split('\n'); } });
+        body.append(el('div', { style: 'border:1px solid var(--line);padding:8px' },
+          el('div', { class: 'row', style: 'margin-bottom:6px' }, title,
+            el('button', { class: 'small ghost', text: '↑', disabled: i === 0, onclick: () => { work.splice(i - 1, 0, work.splice(i, 1)[0]); draw(); } }),
+            el('button', { class: 'small ghost', text: '↓', disabled: i === work.length - 1, onclick: () => { work.splice(i + 1, 0, work.splice(i, 1)[0]); draw(); } }),
+            el('button', { class: 'small danger', text: '✕', onclick: () => askConfirm('Delete this section?', '"' + (sec[0] || 'untitled') + '" and its rules will be removed when you save.', 'Delete', () => { work.splice(i, 1); draw(); }) })),
+          ta));
+      });
+    };
+    const save = () => { request({ type: 'rules.set', line, sections: work.map(([t, ls]) => [t.trim(), ls.map(x => x.trim()).filter(Boolean)]).filter(x => x[1].length) }); toast('House rules saved. Players see your version.'); setTimeout(() => openQuickRef(line), 150); };
+    m.append(el('p', { class: 'dim', text: 'Change, add or remove anything. Each line in a box is one rule. Players see your version in this game.' }), body,
+      el('div', { class: 'row', style: 'margin-top:12px;flex-wrap:wrap' },
+        el('button', { text: '+ Add section', onclick: () => { work.push(['New rules', ['']]); draw(); } }),
+        el('button', { class: 'ghost', text: '↺ Reset to original', onclick: () => askConfirm('Go back to the original rules?', 'Your house rules for this game will be replaced with the original quick reference.', 'Reset', () => { request({ type: 'rules.set', line, sections: null }); setTimeout(() => openQuickRef(line), 150); }) }),
+        el('div', { class: 'grow' }),
+        el('button', { class: 'ghost', text: 'Cancel', onclick: () => openQuickRef(line) }),
+        el('button', { class: 'primary', text: '✓ Save house rules', onclick: save })));
+    draw();
+  }
+
+  // ================= TOKEN SIZE & AMMO TRACKER =================
+  const SIZE_PRESETS = [[0.5, '½'], [1, '1'], [2, '2'], [3, '3'], [4, '4']];
+  function setTokenSize(t, size) { const m = activeMap(); if (!m) return; size = Math.max(0.25, Math.min(10, Math.round(size * 4) / 4)); t.size = size; draw(); request({ type: 'token.update', mapId: m.id, id: t.id, patch: { size } }); }
+  function renderTokenHud() {
+    const hud = $('#tokenhud'); if (!hud) return;
+    const m = S && activeMap(); const t = m && selected && m.tokens[selected];
+    if (!t || !canMoveToken(t)) { hud.classList.add('hidden'); return; }
+    if (hud.contains(document.activeElement) && document.activeElement.type === 'range') return;
+    hud.classList.remove('hidden'); hud.textContent = '';
+    const sh = t.sheetId && S.sheets[t.sheetId];
+    hud.append(el('span', { class: 'tn', text: t.name || (sh && sh.name) || 'Token' }), el('span', { class: 'dim', text: 'Size' }),
+      el('button', { class: 'small', text: '−', title: 'Smaller', onclick: () => setTokenSize(t, t.size - (t.size <= 1 ? 0.25 : 1)) }),
+      el('span', { class: 'sz', text: (t.size % 1 ? t.size : t.size) + (t.size === 1 ? ' sq' : ' sq') }),
+      el('button', { class: 'small', text: '+', title: 'Bigger', onclick: () => setTokenSize(t, t.size + (t.size < 1 ? 0.25 : 1)) }),
+      el('input', { type: 'range', min: 0.25, max: 10, step: 0.25, value: t.size, title: 'Drag to resize', oninput: e => { t.size = Number(e.target.value); draw(); hud.querySelector('.sz').textContent = t.size + ' sq'; }, onchange: e => setTokenSize(t, Number(e.target.value)) }),
+      ...SIZE_PRESETS.map(([v, l]) => el('button', { class: 'small' + (t.size === v ? ' primary' : ' ghost'), text: l, title: v + ' square' + (v === 1 ? '' : 's') + ' wide', onclick: () => setTokenSize(t, v) })),
+      el('button', { class: 'small ghost', text: '✕', title: 'Deselect', onclick: () => { selected = null; draw(); renderTokenHud(); } }));
+  }
+  function openTokenSize(t) {
+    const m = modal('Token size: ' + (t.name || 'token'));
+    const val = el('div', { style: 'font-family:var(--display);font-size:2rem;color:var(--p);text-align:center', text: t.size + ' squares' });
+    const r = el('input', { type: 'range', min: 0.25, max: 10, step: 0.25, value: t.size, style: 'width:100%', oninput: e => { t.size = Number(e.target.value); val.textContent = t.size + ' squares'; draw(); } });
+    m.append(val, r, el('div', { class: 'row', style: 'flex-wrap:wrap;margin:10px 0' }, ...[[0.5, 'Tiny ½'], [1, 'Medium 1'], [2, 'Large 2'], [3, 'Huge 3'], [4, 'Gargantuan 4'], [6, 'Colossal 6']].map(([v, l]) => el('button', { class: 'small', text: l, onclick: () => { r.value = v; r.oninput({ target: r }); } }))),
+      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Size is how many 5-foot squares wide the token is: Tiny ½, Small/Medium 1, Large 2, Huge 3, Gargantuan 4.' }),
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Done', onclick: () => { setTokenSize(t, t.size); closeModal(); } })));
+  }
+
+  // resources bar above the chat: spell slots, limited-use features and ammunition for your active character
+  // the characters you control, your own player characters first (the DM's monsters come after)
+  function mySheets() { return Object.values(S.sheets).filter(x => canEditSheet(x)).sort((a, b) => ((b.ownerId === me.id) - (a.ownerId === me.id)) || ((a.kind === 'monster') - (b.kind === 'monster')) || a.name.localeCompare(b.name)); }
+  function ammoSheet() {
+    if (!S) return null;
+    const mine = mySheets(); if (!mine.length) return null;
+    let cur = S.sheets[LS.get('tf-active-sheet-' + S.id, '')]; if (!cur || !canEditSheet(cur)) cur = mine[0];
+    return cur;
+  }
+  let ammoOpen = LS.get('tf-ammo-open', true);
+  function renderAmmoBar() {
+    const bar = $('#ammobar'); if (!bar) return;
+    const sh = ammoSheet();
+    const slots = sh ? [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(l => sh.spellcasting.slots[l].max > 0) : [];
+    const ammo = sh ? sh.attacks.map((a, i) => [a, i]).filter(([a]) => a.ammo !== '' && a.ammo !== undefined) : [];
+    if (!sh || (!slots.length && !sh.resources.length && !ammo.length && !sh.spellcasting.pact.max)) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden'); bar.textContent = '';
+    const save = s2 => request({ type: 'sheet.upsert', sheet: s2 });
+    bar.append(el('div', { class: 'row', style: 'cursor:pointer', onclick: () => { ammoOpen = !ammoOpen; LS.set('tf-ammo-open', ammoOpen); renderAmmoBar(); } },
+      el('span', { class: 'section-h grow', style: 'margin:0', text: (ammoOpen ? '▾ ' : '▸ ') + sh.name + ' · ' + sh.hp.cur + '/' + N.hpMax(sh, ED()) + ' HP' + (sh.hp.temp ? ' +' + sh.hp.temp : '') }),
+      ammoOpen ? null : el('span', { class: 'dim', style: 'font-size:.75rem', text: slots.map(l => 'L' + l + ' ' + (sh.spellcasting.slots[l].max - sh.spellcasting.slots[l].used)).join(' ') })));
+    if (!ammoOpen) return;
+    if (slots.length || sh.spellcasting.pact.max) bar.append(el('div', { class: 'row resrow', style: 'flex-wrap:wrap;gap:6px' }, el('span', { class: 'dim', text: 'Slots' }),
+      ...slots.map(l => { const sl = sh.spellcasting.slots[l]; return el('span', { class: 'slotchip' }, 'L' + l + ' ', ...Array.from({ length: sl.max }, (_, k) => el('i', { class: k < sl.max - sl.used ? 'f' : '', onclick: () => { const s2 = N.clone(sh); const x = s2.spellcasting.slots[l]; x.used = k < x.max - x.used ? x.used + 1 : Math.max(0, x.used - 1); save(s2); } }))); }),
+      sh.spellcasting.pact.max ? el('span', { class: 'slotchip' }, 'Pact L' + sh.spellcasting.pact.level + ' ', ...Array.from({ length: sh.spellcasting.pact.max }, (_, k) => el('i', { class: k < sh.spellcasting.pact.max - sh.spellcasting.pact.used ? 'f' : '', onclick: () => { const s2 = N.clone(sh); const x = s2.spellcasting.pact; x.used = k < x.max - x.used ? x.used + 1 : Math.max(0, x.used - 1); save(s2); } }))) : null));
+    for (const [r, i] of sh.resources.map((r, i) => [r, i])) bar.append(el('div', { class: 'row resrow' }, el('span', { class: 'grow', text: r.name }),
+      el('button', { class: 'small', text: '−', onclick: () => { const s2 = N.clone(sh); s2.resources[i].cur = Math.max(0, r.cur - 1); save(s2); } }), el('b', { text: r.cur + '/' + r.max }),
+      el('button', { class: 'small', text: '+', onclick: () => { const s2 = N.clone(sh); s2.resources[i].cur = Math.min(r.max, r.cur + 1); save(s2); } })));
+    for (const [a, i] of ammo) bar.append(el('div', { class: 'row resrow' }, el('span', { class: 'grow', text: '🏹 ' + a.name + ' ammo' }),
+      el('button', { class: 'small', text: '−', onclick: () => { const s2 = N.clone(sh); s2.attacks[i].ammo = Math.max(0, Number(a.ammo) - 1); save(s2); } }), el('b', { class: Number(a.ammo) === 0 ? 'empty' : '', text: String(a.ammo) }),
+      el('button', { class: 'small', text: '+', onclick: () => { const s2 = N.clone(sh); s2.attacks[i].ammo = Number(a.ammo) + 1; save(s2); } }),
+      el('button', { class: 'small pink', text: '🎯', title: 'Attack your target with this', onclick: () => openAttack(i) })));
+  }
+
+  // ================= TARGETING & ATTACKS =================
+  let targetId = null;
+  function myTokenOnMap() {
+    const m = activeMap(); const sh = ammoSheet(); if (!m || !sh) return null;
+    return Object.values(m.tokens).find(t => t.sheetId === sh.id) || null;
+  }
+  function setTarget(t) { targetId = t ? t.id : null; draw(); renderAmmoBar(); if (t) toast('🎯 Target: ' + (t.name || (S.sheets[t.sheetId] && S.sheets[t.sheetId].name) || 'token')); }
+  function drawTargeting(m, v) {
+    const t = targetId && m.tokens[targetId]; if (!t || (t.hidden && !isGM())) return;
+    const g = m.grid.size, p = t.size * g, cx = t.x + p / 2, cy = t.y + p / 2, r = p / 2 + 6 / v.z;
+    ctx.save(); ctx.strokeStyle = '#ff3344'; ctx.lineWidth = 2.5 / v.z; ctx.shadowColor = '#ff3344'; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    for (const a of [0, 1, 2, 3]) { const ang = a * Math.PI / 2; ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * (r - 8 / v.z), cy + Math.sin(ang) * (r - 8 / v.z)); ctx.lineTo(cx + Math.cos(ang) * (r + 10 / v.z), cy + Math.sin(ang) * (r + 10 / v.z)); ctx.stroke(); }
+    const mine = myTokenOnMap();
+    if (mine && mine.id !== t.id) {
+      const q = mine.size * g, x1 = mine.x + q / 2, y1 = mine.y + q / 2; const dist = N.tokenDistance(m, mine, t);
+      ctx.setLineDash([6 / v.z, 6 / v.z]); ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(cx, cy); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+      const label = '🎯 ' + dist + ' ft'; ctx.font = 'bold ' + (14 / v.z) + 'px ' + mapFont(); const tw = ctx.measureText(label).width;
+      const lx = (x1 + cx) / 2 - tw / 2, ly = (y1 + cy) / 2 - 8 / v.z;
+      ctx.fillStyle = '#000d'; ctx.fillRect(lx - 4 / v.z, ly - 14 / v.z, tw + 8 / v.z, 19 / v.z); ctx.fillStyle = '#ff3344'; ctx.fillText(label, lx, ly);
+    }
+    ctx.restore();
+  }
+  function openAttack(choice) {
+    const m = activeMap(); if (!m) return toast('Put up a map first', true);
+    const sh = ammoSheet(); if (!sh) return toast('Make a character first', true);
+    const me2 = myTokenOnMap(); if (!me2) return toast('Place ' + sh.name + ' on the map first (Sheets → Place)', true);
+    const tgt = targetId && m.tokens[targetId];
+    if (!tgt || tgt.id === me2.id) return toast('Pick a target first: use the 🎯 tool, or right-click a token → Target', true);
+    const tsh = tgt.sheetId && S.sheets[tgt.sheetId]; const tName = (tsh && tsh.name) || tgt.name || 'target';
+    const dist = N.tokenDistance(m, me2, tgt); const E = ED();
+    const mm = modal('🎯 ' + sh.name + ' attacks ' + tName, true);
+    const asel = el('select', { class: 'grow' }, ...sh.attacks.map((a, i) => { const inf = N.attackInfo(sh, a, E); return el('option', { value: String(i), text: a.name + ' · ' + sign(inf.hit) + ' · ' + (inf.dmg || '—') + ' ' + (a.type || '') + ' · ' + (a.range || '5') + ' ft' + (a.ammo !== '' && a.ammo !== undefined ? ' · ' + a.ammo + ' ammo' : ''), selected: String(choice) === String(i) }); }),
+      el('option', { value: 'unarmed', text: 'Unarmed strike', selected: choice === 'unarmed' }));
+    if (choice === undefined && !sh.attacks.length) asel.value = 'unarmed';
+    const adv = el('select', null, el('option', { value: '0', text: 'Normal roll' }), el('option', { value: '1', text: 'Advantage' }), el('option', { value: '-1', text: 'Disadvantage' }));
+    adv.value = String(advState);
+    const cover = el('select', null, el('option', { value: '0', text: 'No cover' }), el('option', { value: '2', text: 'Half cover (+2 AC)' }), el('option', { value: '5', text: 'Three-quarters cover (+5 AC)' }));
+    const extra = el('input', { value: '', placeholder: 'e.g. +2 or -1d4', style: 'width:120px', title: 'Anything else the DM says' });
+    const draft = N.clone(sh);
+    const chips = el('div');
+    const preview = el('div', { class: 'mono', style: 'background:var(--field);border:1px solid var(--line);padding:10px;line-height:1.7;white-space:pre-wrap;margin-top:10px' });
+    const modsStr = (kind, crit) => activeMods(draft, kind).map(md => crit ? N.critDice(modValue(draft, md)) : modValue(draft, md)).join('');
+    const update = () => {
+      const a = asel.value === 'unarmed' ? N.UNARMED : draft.attacks[Number(asel.value)]; const inf = N.attackInfo(draft, a, E); const rg = N.parseRange(a.range);
+      const lines = ['Distance to ' + tName + ': ' + dist + ' ft'];
+      if (rg.melee) lines.push(dist > rg.normal ? '⚠ Too far: ' + a.name + ' reaches ' + rg.normal + ' ft. Move closer first.' : 'In reach (' + rg.normal + ' ft)');
+      else lines.push(dist > rg.long ? '⚠ OUT OF RANGE (max ' + rg.long + ' ft)' : dist > rg.normal ? 'Long range: disadvantage (' + rg.normal + '/' + rg.long + ' ft)' : 'In range (' + rg.normal + '/' + rg.long + ' ft)');
+      const tog = modsStr('hit');
+      lines.push('Your roll: ' + N.d20(Number(adv.value)) + ' ' + sign(inf.hit) + (tog ? ' ' + tog + ' (toggles)' : '') + (extra.value ? ' ' + extra.value : ''));
+      lines.push('Damage on a hit: ' + (inf.dmg || '—') + ' ' + (a.type || '') + (modsStr('dmg') ? ' ' + modsStr('dmg') + ' (toggles)' : '') + ' · natural ' + (a.critOn || 20) + (a.critOn && a.critOn < 20 ? '–20' : '') + ' doubles the dice');
+      if (E === '2024' && a.mastery) lines.push('Weapon mastery: ' + a.mastery);
+      if (tsh) lines.push(tName + ': AC ' + tsh.ac + (Number(cover.value) ? ' + ' + cover.value + ' cover' : '') + (tsh.resist ? ' · resists ' + tsh.resist : '') + (tsh.immune ? ' · immune ' + tsh.immune : '') + (tsh.vuln ? ' · vulnerable ' + tsh.vuln : ''));
+      else if (tgt.sheetId) lines.push(tName + " is the DM's creature: its AC and hit points are worked out by the DM's app.");
+      else lines.push(tName + ' has no sheet, so the hit and damage are only reported.');
+      preview.textContent = lines.join('\n');
+      chips.textContent = ''; chips.append(el('div', { class: 'dim', style: 'font-size:.75rem;margin:6px 0 3px', text: 'Toggles (click to switch on/off):' }), modChips(draft, true, () => { saveSheetNow(draft); update(); }));
+    };
+    [asel, adv, cover, extra].forEach(x => x.addEventListener('input', update));
+    const go = () => {
+      const x = (extra.value || '').trim(); if (x && N.cleanModValue(x) === null) return toast('"' + x + '" isn\'t a modifier like +2 or -1d4', true);
+      const names = activeMods(draft, 'hit').map(md => md.name + ' ' + modValue(draft, md)).concat(x ? ['DM ' + N.cleanModValue(x)] : []);
+      request({ type: 'attack', mapId: m.id, attackerToken: me2.id, targetToken: tgt.id, attack: asel.value, adv: Number(adv.value), cover: Number(cover.value) || 0, hitMod: modsStr('hit') + (x ? N.cleanModValue(x) : ''), dmgMod: modsStr('dmg'), hitNote: names.join(', ') });
+      if (!LS.get(ADV_KEY + '-lock', false)) advState = 0;
+      closeModal(); if (curTab !== 'chat') flashChat();
+    };
+    mm.append(el('div', { class: 'col' },
+      el('div', { class: 'row' }, el('label', { text: 'Attack' }), asel),
+      el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('label', { text: 'Roll' }), adv, el('label', { text: 'Target cover' }), cover, el('label', { text: 'Extra' }), extra)),
+      chips, preview,
+      el('div', { class: 'row', style: 'margin-top:12px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }), el('button', { class: 'pink', style: 'padding:10px 22px', text: '⚔ ATTACK', onclick: go })));
+    update();
+  }
+  function combatMsgEl(m) {
+    const c = m.combat;
+    return el('div', { class: 'msg combat' + (c.hit ? ' hit' : ' miss'), style: '--c:' + (c.hit ? 'var(--red)' : 'var(--dim)') },
+      el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: '⚔ ' + c.title }),
+      el('div', { class: 'total' + (c.crit ? ' nat20' : c.nat1 ? ' nat1' : '') }, c.crit ? 'CRITICAL HIT' : c.hit ? 'HIT' : 'MISS',
+        c.hit && c.dmg ? el('span', { class: 'badge b-fail', text: c.dmg + ' DAMAGE' }) : null,
+        c.ac !== null && c.ac !== undefined ? el('span', { class: 'badge b-vis', text: c.attack + ' vs AC ' + c.ac }) : el('span', { class: 'badge b-vis', text: 'rolled ' + c.attack }),
+        c.nat1 ? el('span', { class: 'badge b-fum', text: 'NAT 1' }) : null),
+      el('div', { class: 'brk', style: 'white-space:pre-wrap', text: c.lines.join('\n') }));
+  }
+
+  // ================= RIGHT-CLICK: only the game's own menus =================
+  // (text boxes keep the normal copy / paste menu)
+  document.addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]'))) e.preventDefault(); });
+
+  // ================= TOKEN: TURN / FLIP =================
+  function tokenNow(t) { const m = activeMap(); return m && m.tokens[t.id]; }
+  function updTok(t, patch) { const m = activeMap(); if (m) request({ type: 'token.update', mapId: m.id, id: t.id, patch }); }
+  function openTurn(t0) {
+    const m = modal('Turn / flip: ' + (t0.name || 'token'));
+    const dirs = [['↖', 315], ['↑', 0], ['↗', 45], ['←', 270], ['', null], ['→', 90], ['↙', 225], ['↓', 180], ['↘', 135]];
+    const slider = el('input', { type: 'range', min: 0, max: 359, step: 1, value: t0.rot || 0, class: 'grow' });
+    const deg = el('span', { class: 'mono', style: 'width:48px', text: (t0.rot || 0) + '°' });
+    const set = rot => { slider.value = rot; deg.textContent = rot + '°'; updTok(t0, { rot }); };
+    slider.oninput = () => { deg.textContent = slider.value + '°'; };
+    slider.onchange = () => set(Number(slider.value));
+    m.append(el('p', { class: 'dim', text: 'Point the token the way it faces. Tip: select a token and press Q / E to turn it 45° (hold Shift for 15°), F to flip.' }),
+      el('div', { class: 'turngrid' }, ...dirs.map(([a, r]) => r === null ? el('div', { class: 'turnc', text: '◎' }) : el('button', { class: 'turnb', text: a, title: r + '°', onclick: () => set(r) }))),
+      el('div', { class: 'row', style: 'margin-top:10px' }, el('label', { text: 'Exact' }), slider, deg),
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        el('button', { text: '⟲ 45°', onclick: () => set((((tokenNow(t0) || t0).rot || 0) + 315) % 360) }),
+        el('button', { text: '⟳ 45°', onclick: () => set((((tokenNow(t0) || t0).rot || 0) + 45) % 360) }),
+        el('button', { class: 'pink', text: '⇋ Flip (mirror)', onclick: () => updTok(t0, { flip: !(tokenNow(t0) || t0).flip }) }),
+        el('div', { class: 'grow' }),
+        el('button', { class: 'ghost', text: 'Reset', onclick: () => { set(0); updTok(t0, { flip: false }); } })));
+  }
+
+  // ================= TOKEN: FACES (transformations) =================
+  function openFaces(t0) {
+    const m = modal('Faces / transform: ' + (t0.name || 'token'), true);
+    const list = el('div', { class: 'faces' });
+    const sh = t0.sheetId && S.sheets[t0.sheetId];
+    const draw = () => {
+      const t = tokenNow(t0) || t0; const faces = t.faces || []; list.textContent = '';
+      const card = (img, name, idx) => el('div', { class: 'facecard' + ((t.face || 0) === idx ? ' on' : ''), title: 'Switch to ' + name, onclick: () => { updTok(t, { face: idx }); setTimeout(draw, 80); } },
+        img ? el('img', { src: img }) : el('div', { class: 'faceblank', text: (t.name || '?').slice(0, 2).toUpperCase() }), el('div', { class: 'fn', text: name }),
+        idx > 0 ? el('button', { class: 'small ghost fx', text: '✕', title: 'Remove this face', onclick: e => { e.stopPropagation(); const nf = faces.filter((_, i) => i !== idx - 1); updTok(t, { faces: nf, face: (t.face === idx ? 0 : t.face > idx ? t.face - 1 : t.face) }); setTimeout(draw, 80); } }) : null);
+      list.append(card(t.img || (sh && sh.portrait) || '', 'Normal', 0));
+      faces.forEach((f, i) => list.append(card(f.img, f.name, i + 1)));
+    };
+    const addFace = url => { const t = tokenNow(t0) || t0; const faces = (t.faces || []).slice(); if (faces.length >= 8) return toast('A token can have up to 8 extra faces', true);
+      askText('Name this face (e.g. "Combat mode", "Wolf form")', 'Face ' + (faces.length + 1), name => { faces.push({ name: name || 'Face', img: url }); updTok(t, { faces, face: faces.length }); setTimeout(() => openFaces(t0), 120); }); };
+    m.append(el('p', { class: 'dim', text: 'Give this token extra looks for Wild Shape, polymorph, disguises or transformations. Click a face to switch to it; everyone sees the change.' }), list,
+      el('div', { class: 'row', style: 'margin-top:12px' },
+        el('button', { class: 'primary', text: '+ Add face from a picture…', onclick: () => pickImage(320, url => addFace(url)) }),
+        el('button', { class: 'pink', text: '🪙 Make one in the token maker…', onclick: () => openTokenMaker(url => addFace(url)) })));
+    draw();
+  }
+
+  // ================= TOKEN: CONDITIONS =================
+  function openConditions(t0) {
+    const m = modal('Conditions: ' + (t0.name || 'token'));
+    const box = el('div', { class: 'condgrid' });
+    const draw = () => {
+      const t = tokenNow(t0) || t0; const on = new Set(t.conds || []); box.textContent = '';
+      for (const [k, label, icon] of N.CONDITIONS) box.append(el('button', { class: 'cond' + (on.has(k) ? ' on' : ''), onclick: () => { const n = new Set((tokenNow(t0) || t0).conds || []); n.has(k) ? n.delete(k) : n.add(k); updTok(t0, { conds: [...n] }); setTimeout(draw, 80); } },
+        el('span', { class: 'ci', text: icon }), label));
+    };
+    m.append(el('p', { class: 'dim', text: 'Markers show as badges on the token for everyone.' }), box,
+      el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Clear all', onclick: () => { updTok(t0, { conds: [] }); setTimeout(draw, 80); } })));
+    draw();
+  }
+
+  // ================= TOKEN MAKER (TokenStamp-style) =================
+  function openTokenMaker(onDone, opts) {
+    opts = opts || {};
+    const OUT = 320, P = 400; // saved size, preview size
+    const m = modal('🪙 Token maker', true);
+    const cv2 = el('canvas', { width: P, height: P, class: 'tm-canvas', title: 'Drag to move the picture, scroll (or pinch) to zoom' });
+    const g = cv2.getContext('2d');
+    const st = Object.assign({ img: null, x: 0, y: 0, z: 1, rot: 0, shape: 'circle', border: 'neon', color: LS.get('tf-tm-color', '#05d9e8'), color2: LS.get('tf-tm-color2', '#ff2a6d'), width: 10, bg: '#0b0f1a' }, LS.get('tf-tm', {}), { img: null });
+    const SHAPES = [['circle', '● Circle'], ['square', '■ Square'], ['hex', '⬢ Hex']];
+    const BORDERS = [['neon', 'Neon glow'], ['solid', 'Solid'], ['double', 'Double ring'], ['tech', 'Tech segments'], ['notch', 'Corner brackets'], ['none', 'No border']];
+    function path(c, cx, cy, r) {
+      c.beginPath();
+      if (st.shape === 'circle') c.arc(cx, cy, r, 0, Math.PI * 2);
+      else if (st.shape === 'square') { const k = r * 0.12; c.roundRect ? c.roundRect(cx - r, cy - r, 2 * r, 2 * r, k) : c.rect(cx - r, cy - r, 2 * r, 2 * r); }
+      else { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; c[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); } c.closePath(); }
+    }
+    function render(c, S2) {
+      const k = S2 / P, cx = S2 / 2, cy = S2 / 2, bw = st.border === 'none' ? 0 : st.width * k, r = S2 / 2 - bw / 2 - (st.border === 'neon' ? 10 * k : 2 * k);
+      c.clearRect(0, 0, S2, S2);
+      c.save(); path(c, cx, cy, r); c.fillStyle = st.bg; c.fill(); c.clip();
+      if (st.img) { c.translate(cx + st.x * k, cy + st.y * k); c.rotate(st.rot * Math.PI / 180); const base = Math.max((2 * r) / st.img.naturalWidth, (2 * r) / st.img.naturalHeight) * st.z; c.drawImage(st.img, -st.img.naturalWidth * base / 2, -st.img.naturalHeight * base / 2, st.img.naturalWidth * base, st.img.naturalHeight * base); }
+      c.restore();
+      if (!bw) return;
+      c.save(); c.lineWidth = bw; c.strokeStyle = st.color; c.lineJoin = 'round';
+      if (st.border === 'neon') { c.shadowColor = st.color; c.shadowBlur = 14 * k; path(c, cx, cy, r); c.stroke(); c.shadowBlur = 0; c.lineWidth = Math.max(1, bw * 0.3); c.strokeStyle = '#ffffffcc'; path(c, cx, cy, r); c.stroke(); }
+      else if (st.border === 'solid') { path(c, cx, cy, r); c.stroke(); }
+      else if (st.border === 'double') { path(c, cx, cy, r); c.stroke(); c.lineWidth = Math.max(1, bw * 0.45); c.strokeStyle = st.color2; path(c, cx, cy, r - bw * 1.1); c.stroke(); }
+      else if (st.border === 'tech') { path(c, cx, cy, r); c.strokeStyle = '#000'; c.stroke(); c.strokeStyle = st.color; c.setLineDash([r * 0.42, r * 0.12]); path(c, cx, cy, r); c.stroke(); c.setLineDash([]); c.lineWidth = Math.max(1, bw * 0.3); c.strokeStyle = st.color2; path(c, cx, cy, r - bw * 0.9); c.stroke(); }
+      else if (st.border === 'notch') { path(c, cx, cy, r); c.lineWidth = Math.max(1, bw * 0.35); c.stroke(); c.lineWidth = bw; c.strokeStyle = st.color2;
+        for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; c.beginPath(); if (st.shape === 'circle' || st.shape === 'hex') c.arc(cx, cy, r, a - 0.28, a + 0.28); else { const sx = Math.sign(Math.cos(a)), sy = Math.sign(Math.sin(a)), L = r * 0.45; c.moveTo(cx + sx * r, cy + sy * (r - L)); c.lineTo(cx + sx * r, cy + sy * r); c.lineTo(cx + sx * (r - L), cy + sy * r); } c.stroke(); } }
+      c.restore();
+    }
+    const draw = () => { render(g, P); if (!st.img) { g.fillStyle = '#8aa0c2'; g.font = '16px ' + mapFont() + ''; g.textAlign = 'center'; g.fillText('Pick a picture (or paste one)', P / 2, P / 2); } };
+    const setImg = src => { const im = new Image(); im.onload = () => { st.img = im; st.x = st.y = 0; st.z = 1; st.rot = 0; zoom.value = 1; draw(); }; im.onerror = () => toast("Couldn't open that picture", true); im.src = src; };
+    const fromFile = f => { if (!f || !/^image\//.test(f.type)) return toast('That is not a picture', true); const rd = new FileReader(); rd.onload = () => setImg(rd.result); rd.readAsDataURL(f); };
+    // drag & zoom
+    let dragP = null;
+    cv2.addEventListener('pointerdown', e => { if (!st.img) return; dragP = { x: e.clientX, y: e.clientY, ox: st.x, oy: st.y }; try { cv2.setPointerCapture(e.pointerId); } catch (er) { } });
+    cv2.addEventListener('pointermove', e => { if (!dragP) return; const sc = P / cv2.getBoundingClientRect().width; st.x = dragP.ox + (e.clientX - dragP.x) * sc; st.y = dragP.oy + (e.clientY - dragP.y) * sc; draw(); });
+    cv2.addEventListener('pointerup', () => { dragP = null; });
+    cv2.addEventListener('wheel', e => { if (!st.img) return; e.preventDefault(); st.z = Math.max(0.2, Math.min(8, st.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); zoom.value = st.z; draw(); }, { passive: false });
+    cv2.addEventListener('dragover', e => e.preventDefault());
+    cv2.addEventListener('drop', e => { e.preventDefault(); fromFile(e.dataTransfer.files[0]); });
+    const onPaste = e => { const it = [...(e.clipboardData || {}).items || []].find(i => i.type.startsWith('image/')); if (it) fromFile(it.getAsFile()); };
+    document.addEventListener('paste', onPaste);
+    const zoom = el('input', { type: 'range', min: 0.2, max: 6, step: 0.01, value: 1, class: 'grow', oninput: e => { st.z = Number(e.target.value); draw(); } });
+    const rotI = el('input', { type: 'range', min: -180, max: 180, step: 1, value: 0, class: 'grow', oninput: e => { st.rot = Number(e.target.value); draw(); } });
+    const save = () => { LS.set('tf-tm', { shape: st.shape, border: st.border, color: st.color, color2: st.color2, width: st.width, bg: st.bg }); };
+    const chooser = (list, key) => el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...list.map(([k, l]) => { const b = el('button', { class: 'small' + (st[key] === k ? ' primary' : ''), text: l, onclick: () => { st[key] = k; save(); [...b.parentNode.children].forEach(x => x.classList.remove('primary')); b.classList.add('primary'); draw(); } }); return b; }));
+    const color = (key, title) => el('input', { type: 'color', value: st[key], title, oninput: e => { st[key] = e.target.value; save(); draw(); } });
+    const file = el('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: e => fromFile(e.target.files[0]) });
+    const finish = () => {
+      if (!st.img) return toast('Pick a picture first', true);
+      const out = el('canvas', { width: OUT, height: OUT }); render(out.getContext('2d'), OUT);
+      let url; try { url = out.toDataURL('image/png'); if (url.length > 500000) url = out.toDataURL('image/webp', 0.9); } catch (e) { return toast("That picture can't be used (the website it came from blocks it). Save it to your computer and pick the file instead.", true); }
+      document.removeEventListener('paste', onPaste); closeModal(); onDone && onDone(url);
+    };
+    const dl = () => { if (!st.img) return toast('Pick a picture first', true); const out = el('canvas', { width: 512, height: 512 }); render(out.getContext('2d'), 512); const a = el('a', { href: out.toDataURL('image/png'), download: 'token.png' }); document.body.append(a); a.click(); a.remove(); };
+    m.append(el('div', { class: 'tm' },
+      el('div', { class: 'tm-left' }, cv2,
+        el('div', { class: 'row' }, el('button', { class: 'primary grow', text: '🖼 Pick a picture…', onclick: () => file.click() }), file),
+        el('div', { class: 'dim', style: 'font-size:.75rem;text-align:center', text: 'Drag to move · scroll to zoom · drop or paste (Ctrl+V) a picture' })),
+      el('div', { class: 'tm-right col' },
+        el('label', { text: 'Zoom' }), el('div', { class: 'row' }, zoom),
+        el('label', { text: 'Rotate picture' }), el('div', { class: 'row' }, rotI),
+        el('label', { text: 'Shape' }), chooser(SHAPES, 'shape'),
+        el('label', { text: 'Border' }), chooser(BORDERS, 'border'),
+        el('div', { class: 'row' }, el('label', { text: 'Colours' }), color('color', 'Main border colour'), color('color2', 'Accent colour'), el('label', { text: 'Background' }), color('bg', 'Colour behind see-through pictures')),
+        el('label', { text: 'Border thickness' }), el('div', { class: 'row' }, el('input', { type: 'range', min: 2, max: 30, step: 1, value: st.width, class: 'grow', oninput: e => { st.width = Number(e.target.value); save(); draw(); } })),
+        el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'ghost', text: '⬇ Download PNG', onclick: dl }), el('div', { class: 'grow' }),
+          el('button', { class: 'pink', style: 'padding:10px 20px', text: opts.saveLabel || '✓ Use this token', onclick: finish })))));
+    const obs = new MutationObserver(() => { if (!document.body.contains(cv2)) { document.removeEventListener('paste', onPaste); obs.disconnect(); } }); obs.observe(document.body, { childList: true, subtree: true });
+    draw();
+    if (opts.src) setImg(opts.src);
+  }
+
+  // ================= MONSTER LIBRARY (DM only) =================
+  // Monsters from the core rules (if on for this game) and from this game's homebrew, ready to drop onto the map.
+  async function openNpcLibrary() {
+    if (!isGM()) return;
+    const m = modal('🐉 Monster library', true);
+    const E = ED();
+    const c = useCore() ? await coreLoad(E) : {};
+    const all = [];
+    for (const d of homebrewDocs()) for (const mo of brewParsed(d).monsters) all.push({ src: d.title, cr: N.crNum(mo.cr), get: () => N.clone(mo), name: mo.name, sub: (mo.ctype || '') + ' · CR ' + (mo.cr || '?') + ' · AC ' + mo.ac + ' · ' + mo.hp.max + ' HP' });
+    for (const it of (c.monsters || [])) all.push({ src: 'Core rules', cr: N.crNum(it.data.challenge_rating), get: () => N.fromSRDMonster(it.data), name: it.name, sub: (it.data.size || '') + ' ' + (it.data.type || '') + ' · CR ' + it.data.challenge_rating + ' · AC ' + ((Array.isArray(it.data.armor_class) ? it.data.armor_class[0].value : it.data.armor_class) || '?') + ' · ' + it.data.hit_points + ' HP' });
+    const q = el('input', { class: 'grow', placeholder: 'Find a monster, e.g. goblin, dragon' });
+    const crMin = el('input', { type: 'number', value: 0, min: 0, max: 30, style: 'width:60px', title: 'Lowest CR' }), crMax = el('input', { type: 'number', value: 30, min: 0, max: 30, style: 'width:60px', title: 'Highest CR' });
+    const srcSel = el('select', null, el('option', { value: '', text: 'All sources' }), ...[...new Set(all.map(x => x.src))].map(s => el('option', { value: s, text: s })));
+    const list = el('div', { class: 'col', style: 'gap:4px;max-height:60vh;overflow:auto' });
+    const draw = () => {
+      list.textContent = ''; const t = q.value.trim().toLowerCase(); let n = 0;
+      for (const x of all.sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name))) {
+        if (t && !x.name.toLowerCase().includes(t)) continue; if (x.cr < Number(crMin.value) || x.cr > Number(crMax.value)) continue; if (srcSel.value && x.src !== srcSel.value) continue; if (n++ > 300) break;
+        list.append(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { style: 'font-weight:700', text: x.name }), el('div', { class: 'dim', style: 'font-size:.78rem', text: x.sub + ' · ' + x.src })),
+          el('button', { class: 'small ghost', text: 'Look', onclick: () => previewMonster(x.get()) }),
+          el('button', { class: 'small primary', text: '+ Add', title: 'Add to this game (DM only)', onclick: () => addMonster(x.get(), false) }),
+          activeMap() ? el('button', { class: 'small pink', text: '+ Add & place', onclick: () => { addMonster(x.get(), true); closeModal(); } }) : null));
+      }
+      if (!list.children.length) list.append(el('div', { class: 'dim', text: all.length ? 'Nothing matches.' : (useCore() ? 'No monsters yet. Download the core rules in the Books tab, or import homebrew with monster stat blocks.' : 'The core rules are switched off for this game. Import homebrew with monster stat blocks.') }));
+    };
+    [q, crMin, crMax, srcSel].forEach(x => x.addEventListener('input', draw)); draw();
+    m.append(el('div', { class: 'row', style: 'margin-bottom:8px;flex-wrap:wrap' }, q, el('label', { text: 'CR' }), crMin, el('span', { text: '–' }), crMax, srcSel), list,
+      el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { class: 'ghost', text: 'Paste a stat block…', title: 'Paste a monster stat block (Homebrewery or plain text)', onclick: () => { const mm = modal('Paste a stat block'); const ta = el('textarea', { style: 'width:100%;min-height:240px', placeholder: '## Goblin\n*Small humanoid*\n**Armor Class** 15\n**Hit Points** 7 (2d6)\n…' }); mm.append(ta, el('div', { class: 'row', style: 'margin-top:8px' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Read it', onclick: () => { try { previewMonster(N.fromBrewMonster(ta.value)); } catch (e) { toast("Couldn't read that stat block", true); } } }))); } })));
+  }
+  function addMonster(sh, place) {
+    sh.id = N.uid(); sh.ownerId = null; sh.kind = 'monster';
+    const same = Object.values(S.sheets).filter(x => x.name === sh.name || x.name.startsWith(sh.name + ' #')).length; if (same) sh.name += ' #' + (same + 1);
+    request({ type: 'sheet.upsert', sheet: sh }); toast(sh.name + ' added (DM only)');
+    if (place) setTimeout(() => placeToken({ name: sh.name, color: '#b33a3a', sheetId: sh.id, size: sizeSquares(sh.size), img: sh.portrait || '' }), 60);
+  }
+  function previewMonster(s) {
+    const E = ED(); const m = modal(s.name, true);
+    const box = el('div', { class: 'brew statblock' });
+    const ab = N.ABILS.map(a => '<td>' + N.abilScore(s, a) + ' (' + sign(N.abilMod(s, a)) + ')</td>').join('');
+    const saves = N.ABILS.filter(a => s.abil[a].save).map(a => a + ' ' + sign(N.saveBonus(s, a, E))).join(', ');
+    const skills = N.SKILLS.filter(k => s.skills[k[0]]).map(k => k[1] + ' ' + sign(N.skillBonus(s, k[0], E))).join(', ');
+    const line = (k, v) => v ? '<p><b>' + N.esc(k) + '</b> ' + N.esc(v) + '</p>' : '';
+    box.innerHTML = '<p><i>' + N.esc(s.ctype || s.size) + '</i></p><hr>' + line('Armor Class', String(s.ac)) + line('Hit Points', s.hp.max + (s.hitDice ? ' (' + s.hitDice + ')' : '')) + line('Speed', s.speedText || s.speed + ' ft.') + '<hr>' +
+      '<table><tr>' + N.ABILS.map(a => '<th>' + a + '</th>').join('') + '</tr><tr>' + ab + '</tr></table><hr>' + line('Saving Throws', saves) + line('Skills', skills) + line('Damage Resistances', s.resist) + line('Damage Immunities', s.immune) + line('Damage Vulnerabilities', s.vuln) +
+      line('Condition Immunities', s.condImmune) + line('Senses', s.senses) + line('Languages', s.languages) + line('Challenge', s.cr ? s.cr + ' (proficiency ' + sign(N.profBonus(s)) + ')' : '') + '<hr>' +
+      s.features.filter(f => !f.kind || f.kind === 'trait').map(f => '<p><b><i>' + N.esc(f.name) + '.</i></b> ' + N.esc(f.text) + '</p>').join('') +
+      (s.attacks.length || s.features.some(f => f.kind === 'action') ? '<h3>Actions</h3>' : '') + s.attacks.map(a => '<p><b><i>' + N.esc(a.name) + '.</i></b> ' + sign(N.attackInfo(s, a, E).hit) + ' to hit, ' + N.esc(a.range || '5') + ' ft. Hit: ' + N.esc(N.attackInfo(s, a, E).dmg) + ' ' + N.esc(a.type) + ' damage.</p>').join('') +
+      ['action', 'bonus', 'reaction', 'legendary'].map(k => { const fs = s.features.filter(f => f.kind === k); return fs.length ? (k === 'action' ? '' : '<h3>' + ({ bonus: 'Bonus Actions', reaction: 'Reactions', legendary: 'Legendary Actions' })[k] + '</h3>') + fs.map(f => '<p><b><i>' + N.esc(f.name) + '.</i></b> ' + N.esc(f.text) + '</p>').join('') : ''; }).join('');
+    m.append(box, isGM() ? el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: '+ Add to game', onclick: () => { addMonster(N.clone(s), false); closeModal(); } }), activeMap() ? el('button', { class: 'pink', text: '+ Add & place on map', onclick: () => { addMonster(N.clone(s), true); closeModal(); } }) : null) : null);
+  }
