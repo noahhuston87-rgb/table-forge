@@ -701,3 +701,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 
 .pagebox{ border:1px solid var(--line);border-radius:var(--r);padding:8px;margin:8px 0;display:flex;flex-direction:column;gap:6px }
 .pagebox input[type=number]{ width:84px }
+
+.vault-item .avatar{ width:44px;height:44px;flex:none }
+#tabs button[data-tab=vault]{ white-space:nowrap }
+.vault-item{ flex-wrap:wrap } .vault-item > .grow{ flex:1 1 160px } .vault-item button{ padding:3px 8px }

@@ -12,4 +12,4 @@ This is the readable source of the game page. `node build.js` turns it into `dis
 | `src/vendor/` | pdf.js (Apache-2.0) for the book reader |
 
 Tests (need Node; the browser ones need Playwright + Chrome):
-`node test/core.test.js`, then serve `dist/table-forge` on port 8123 and run `node test/multiplayer.js` and `node test/announce.js`.
+`node test/core.test.js`, then serve `dist/table-forge` on port 8123 and run `node test/multiplayer.js`, `node test/announce.js` and `node test/vault.js`.

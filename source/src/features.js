@@ -1298,6 +1298,147 @@
   $('#announceBtn').onclick = () => openAnnounce();
   document.addEventListener('click', e => { const im = e.target.closest && e.target.closest('.brew img'); if (im) { const all = [...im.closest('.brew').querySelectorAll('img')].map(x => x.src); lightbox(im.src, all); } });
 
+  // ================= MY LIBRARY: tokens, NPCs and characters kept on this computer, for every game =================
+  // Each item: { id, kind: 'character' | 'npc' | 'token', name, folder, sheet?, look?, savedAt, updatedAt, origin? }
+  // look = the token's appearance (picture, colour, size, faces, facing). Nothing here is shared until you add it to a game.
+  let vaultCache = null, vaultKind = LS.get('tf-vault-kind', 'all'), vaultQ = '', vaultFolder = LS.get('tf-vault-folder', '');
+  const VAULT_KINDS = [['all', 'All'], ['character', 'Characters'], ['npc', 'NPCs & monsters'], ['token', 'Tokens']];
+  async function vaultAll() { if (!vaultCache) { try { vaultCache = await DB.all('vault'); } catch (e) { vaultCache = []; } } return vaultCache; }
+  async function vaultPut(it) { it.updatedAt = Date.now(); await DB.put(it, 'vault'); vaultCache = null; if (curTab === 'vault') renderVault(); }
+  async function vaultDel(id) { await DB.del(id, 'vault'); vaultCache = null; if (curTab === 'vault') renderVault(); }
+  function lookOf(t) { return t ? { img: t.img || '', color: t.color, size: t.size, faces: t.faces || [], rot: t.rot || 0, flip: !!t.flip } : null; }
+  function tokenFor(sheetId) { for (const m of Object.values(S.maps)) for (const t of Object.values(m.tokens)) if (t.sheetId === sheetId) return t; return null; }
+  function thumbOf(it) { return (it.look && it.look.img) || (it.sheet && it.sheet.portrait) || ''; }
+  // save a character / NPC sheet (and its token's look). Saving the same one again from the same game updates it.
+  async function vaultSaveSheet(sh, asNew) {
+    const all = await vaultAll(); const src = N.clone(sh); const t = tokenFor(sh.id);
+    const kind = sh.kind === 'pc' ? 'character' : 'npc';
+    let it = !asNew && all.find(x => x.origin && x.origin.sheetId === sh.id && x.origin.game === S.id);
+    if (it) { it.sheet = src; it.name = sh.name; if (t) it.look = lookOf(t); it.kind = kind; await vaultPut(it); toast('📦 Updated "' + sh.name + '" in your library'); return it; }
+    it = { id: N.uid(), kind, name: sh.name, folder: vaultFolder || '', sheet: src, look: lookOf(t), savedAt: Date.now(), origin: { game: S.id, gameName: S.name, sheetId: sh.id } };
+    await vaultPut(it); toast('📦 Saved "' + sh.name + '" to your library'); return it;
+  }
+  async function vaultSaveToken(t) {
+    const it = { id: N.uid(), kind: 'token', name: t.name || 'Token', folder: vaultFolder || '', look: Object.assign(lookOf(t), { name: t.name || '' }), savedAt: Date.now() };
+    await vaultPut(it); toast('📦 Saved token "' + it.name + '" to your library');
+  }
+  // put a library item into the current game
+  function vaultUse(it, place) {
+    if (!S) return;
+    if (it.kind === 'token') {
+      if (!isGM()) return toast('Only the DM can place plain tokens. Save a character instead to place it.', true);
+      if (!activeMap()) return toast('Show a map first', true);
+      placeToken(Object.assign({ name: it.look.name || it.name, color: it.look.color || '#b33a3a', img: it.look.img || '', size: it.look.size || 1 }, { faces: it.look.faces, rot: it.look.rot, flip: it.look.flip }));
+      return;
+    }
+    const sh = N.clone(it.sheet); const id = N.uid(); sh.id = id; sh.updatedAt = Date.now();
+    if (isGM()) { sh.ownerId = it.kind === 'character' ? me.id : null; if (it.kind === 'npc' && sh.kind === 'pc') sh.kind = 'npc'; }
+    else { sh.ownerId = me.id; sh.kind = 'pc'; }
+    const dupes = Object.values(S.sheets).filter(x => x.name === sh.name || x.name.startsWith(sh.name + ' #')).length; if (dupes && it.kind !== 'character') sh.name += ' #' + (dupes + 1);
+    request({ type: 'sheet.upsert', sheet: sh });
+    toast((it.kind === 'character' ? '🧙 ' : '🐉 ') + sh.name + ' added to this game' + (!isGM() && it.kind === 'npc' ? ' (as a character you control)' : ''));
+    if (!place) return;
+    if (!activeMap()) return toast('There is no map up yet, so it was only added to Sheets', true);
+    // the DM's app keeps our id; a player's sheet gets a new id from the DM, so wait for it to arrive
+    const doPlace = sid => placeToken(Object.assign({ name: sh.name, color: (it.look && it.look.color) || (isGM() ? '#b33a3a' : playerColor(me.id)), sheetId: sid, size: (it.look && it.look.size) || sizeSquares(sh.size), img: (it.look && it.look.img) || sh.portrait || '' }, it.look ? { faces: it.look.faces, rot: it.look.rot, flip: it.look.flip } : {}));
+    if (isGM()) return setTimeout(() => doPlace(id), 40);
+    let tries = 0; const wait = () => { const f = Object.values(S.sheets).filter(x => x.ownerId === me.id && x.name === sh.name).sort((a, b) => b.updatedAt - a.updatedAt)[0]; if (f) doPlace(f.id); else if (tries++ < 20) setTimeout(wait, 250); }; setTimeout(wait, 250);
+  }
+  function vaultDownload(items, name) { downloadJSON({ type: 'tf-vault', v: 1, items }, name || 'table-forge-library.json'); }
+  function vaultImport() {
+    const inp = el('input', { type: 'file', accept: '.json,application/json', multiple: true });
+    inp.onchange = async () => {
+      let n = 0;
+      for (const f of inp.files) {
+        try {
+          const o = JSON.parse(await f.text());
+          const items = o.type === 'tf-vault' ? o.items : o.type === 'tf-character' ? [{ kind: o.sheet.kind === 'pc' ? 'character' : 'npc', name: o.sheet.name, sheet: o.sheet }] : (() => { const sh = N.importSheet(o); return [{ kind: sh.kind === 'pc' ? 'character' : 'npc', name: sh.name, sheet: sh }]; })();
+          for (const x of items || []) {
+            if (!x || !['character', 'npc', 'token'].includes(x.kind)) continue;
+            const it = { id: N.uid(), kind: x.kind, name: String(x.name || 'Item').slice(0, 80), folder: String(x.folder || vaultFolder || '').slice(0, 60), savedAt: Date.now() };
+            if (x.sheet) it.sheet = N.sanitizeSheet(x.sheet);
+            if (x.look) it.look = { img: N.isImg(x.look.img) ? x.look.img : '', color: /^#[0-9a-f]{6}$/i.test(x.look.color) ? x.look.color : '#b33a3a', size: Math.max(0.25, Math.min(10, Number(x.look.size) || 1)), faces: Array.isArray(x.look.faces) ? x.look.faces.filter(fc => fc && N.isImg(fc.img)).slice(0, 8) : [], rot: Number(x.look.rot) || 0, flip: !!x.look.flip, name: String(x.look.name || '').slice(0, 60) };
+            if (it.kind !== 'token' && !it.sheet) continue; if (it.kind === 'token' && !it.look) continue;
+            await DB.put(Object.assign(it, { updatedAt: Date.now() }), 'vault'); n++;
+          }
+        } catch (e) { toast(f.name + ": that isn't a Table Forge library or character file", true); }
+      }
+      vaultCache = null; renderVault(); if (n) toast('📦 Added ' + n + ' item' + (n === 1 ? '' : 's') + ' to your library');
+    };
+    inp.click();
+  }
+  async function renderVault() {
+    const box = $('#vaultPane'); if (!box) return;
+    const all = await vaultAll(); box.textContent = '';
+    const folders = [...new Set(all.map(x => x.folder || '').filter(Boolean))].sort();
+    if (vaultFolder && !folders.includes(vaultFolder)) vaultFolder = '';
+    box.append(el('div', { class: 'dim', style: 'font-size:.8rem;margin-bottom:6px', text: 'Your own library on this computer: tokens, NPCs and characters you can bring into any game. Only you can see it.' }));
+    const q = el('input', { class: 'grow', placeholder: 'Search your library', value: vaultQ, oninput: e => { vaultQ = e.target.value; drawList(); } });
+    box.append(el('div', { class: 'row' }, q, el('button', { class: 'small', text: '⇩ Import', title: 'Load a library file, or a character file', onclick: vaultImport }), el('button', { class: 'small ghost', text: '⇧ Export', title: 'Save your whole library (or this folder) as a file: move it to another computer or share it', onclick: () => { const items = all.filter(x => !vaultFolder || x.folder === vaultFolder); if (!items.length) return toast('Nothing to export yet', true); vaultDownload(items, 'table-forge-library' + (vaultFolder ? '-' + vaultFolder.replace(/[^\w-]+/g, '_') : '') + '.json'); } })),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...VAULT_KINDS.map(([k, l]) => el('button', { class: 'small' + (vaultKind === k ? ' primary' : ' ghost'), text: l + ' (' + (k === 'all' ? all.length : all.filter(x => x.kind === k).length) + ')', onclick: () => { vaultKind = k; LS.set('tf-vault-kind', k); renderVault(); } }))),
+      el('div', { class: 'row' }, el('span', { class: 'dim', text: 'Folder' }), el('select', { class: 'grow', onchange: e => { vaultFolder = e.target.value; LS.set('tf-vault-folder', vaultFolder); renderVault(); } }, el('option', { value: '', text: 'All folders' }), ...folders.map(f => el('option', { value: f, text: f, selected: vaultFolder === f }))),
+        el('button', { class: 'small ghost', text: '+ Folder', onclick: () => askText('New folder name (e.g. Curse of Strahd, My PCs, Undead)', '', n => { n = n.trim().slice(0, 60); if (!n) return; vaultFolder = n; LS.set('tf-vault-folder', n); renderVault(); toast('Folder "' + n + '": things you save now go into it'); }) })));
+    // quick save from this game
+    if (S) {
+      const mine = Object.values(S.sheets).filter(x => canEditSheet(x));
+      box.append(el('div', { class: 'section-h', text: 'Save from this game' }),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' },
+          el('select', { class: 'grow', id: 'vaultPick' }, ...(mine.length ? mine.map(x => el('option', { value: x.id, text: x.name + (x.kind === 'pc' ? '' : ' (' + (x.kind === 'monster' ? 'monster' : 'NPC') + ')') })) : [el('option', { value: '', text: 'No characters here yet' })])),
+          el('button', { class: 'small primary', text: '📦 Save', disabled: !mine.length, onclick: () => { const sh = S.sheets[$('#vaultPick').value]; if (sh) vaultSaveSheet(sh); } }),
+          mine.filter(x => x.ownerId === me.id).length > 1 ? el('button', { class: 'small ghost', text: 'Save all mine', onclick: async () => { for (const sh of Object.values(S.sheets).filter(x => x.ownerId === me.id)) await vaultSaveSheet(sh); } }) : null),
+        el('div', { class: 'dim', style: 'font-size:.75rem', text: 'Tip: right-click a token → "Save token to my library". Saving the same character again updates the saved copy.' + (vaultFolder ? ' New saves go into "' + vaultFolder + '".' : '') }));
+    }
+    const list = el('div', { class: 'col', style: 'gap:4px;margin-top:8px' }); box.append(list);
+    const drawList = () => {
+      list.textContent = ''; const t = vaultQ.trim().toLowerCase();
+      const items = all.filter(x => (vaultKind === 'all' || x.kind === vaultKind) && (!vaultFolder || x.folder === vaultFolder) && (!t || (x.name + ' ' + (x.folder || '') + ' ' + (x.sheet ? [x.sheet.cls, x.sheet.species, x.sheet.ctype].join(' ') : '')).toLowerCase().includes(t)))
+        .sort((a, b) => (a.folder || '').localeCompare(b.folder || '') || a.name.localeCompare(b.name));
+      if (!items.length) { list.append(el('p', { class: 'dim', text: all.length ? 'Nothing matches.' : 'Your library is empty. Save a character, an NPC or a token and it will be here in every game.' })); return; }
+      let lastF = null;
+      for (const it of items) {
+        if (!vaultFolder && (it.folder || '') !== lastF) { lastF = it.folder || ''; list.append(el('div', { class: 'section-h', style: 'margin:8px 0 2px', text: lastF || 'No folder' })); }
+        const th = thumbOf(it); const sh = it.sheet;
+        const sub = it.kind === 'token' ? 'Token · size ' + ((it.look && it.look.size) || 1) + (it.look && it.look.faces && it.look.faces.length ? ' · ' + it.look.faces.length + ' faces' : '')
+          : sh.kind === 'monster' ? 'Monster · CR ' + (sh.cr || '?') + ' · AC ' + sh.ac + ' · ' + sh.hp.max + ' HP'
+          : (it.kind === 'character' ? 'Character' : 'NPC') + ' · ' + [sh.species, sh.cls ? sh.cls + ' ' + sh.level : 'Level ' + sh.level].filter(Boolean).join(' ') + ' · AC ' + sh.ac + ' · ' + sh.hp.max + ' HP';
+        const linked = S && sh && it.origin && it.origin.game === S.id && S.sheets[it.origin.sheetId];
+        list.append(el('div', { class: 'item vault-item' },
+          el('div', { class: 'avatar', style: (th ? 'background-image:url("' + th.replace(/"/g, '%22') + '");' : '') + 'border-color:' + ((it.look && it.look.color) || 'var(--s)') }, th ? '' : (it.kind === 'token' ? '🪙' : (it.name[0] || '?').toUpperCase())),
+          el('div', { class: 'grow', style: 'min-width:0' }, el('div', { style: 'font-weight:700', text: it.name }), el('div', { class: 'dim', style: 'font-size:12px', text: sub + (it.origin && it.origin.gameName ? ' · from ' + it.origin.gameName : '') })),
+          S && it.kind !== 'token' ? el('button', { class: 'small', text: '+ Add', title: 'Add to this game\'s Sheets', onclick: () => vaultUse(it, false) }) : null,
+          S && (it.kind !== 'token' || isGM()) && activeMap() ? el('button', { class: 'small primary', text: it.kind === 'token' ? 'Place' : 'Add & place', onclick: () => vaultUse(it, true) }) : null,
+          el('button', { class: 'small ghost', text: '⋯', title: 'More', onclick: e => vaultMenu(it, linked, e) })));
+      }
+    };
+    drawList();
+  }
+  function vaultMenu(it, linked, e) {
+    const items = [];
+    if (it.sheet) items.push(['👁 Look at the sheet', () => { if (it.sheet.kind === 'monster') previewMonster(N.clone(it.sheet)); else { const m = modal(it.name, true); const b = el('div', { class: 'brew' }); b.innerHTML = '<p><b>' + N.esc([it.sheet.species, it.sheet.cls && it.sheet.cls + ' ' + it.sheet.level, it.sheet.background].filter(Boolean).join(' · ')) + '</b></p><p>AC ' + it.sheet.ac + ' · HP ' + it.sheet.hp.max + ' · Speed ' + it.sheet.speed + ' ft</p><table><tr>' + N.ABILS.map(a => '<th>' + a + '</th>').join('') + '</tr><tr>' + N.ABILS.map(a => '<td>' + N.abilScore(it.sheet, a) + ' (' + sign(N.abilMod(it.sheet, a)) + ')</td>').join('') + '</tr></table>' + (it.sheet.attacks.length ? '<p><b>Attacks:</b> ' + N.esc(it.sheet.attacks.map(a => a.name).join(', ')) + '</p>' : '') + (it.sheet.spells.length ? '<p><b>Spells:</b> ' + N.esc(it.sheet.spells.map(s => s.name).join(', ')) + '</p>' : '') + (it.sheet.notes ? '<p>' + N.esc(it.sheet.notes.slice(0, 1500)) + '</p>' : ''); m.append(b); } }]);
+    if (linked) items.push(['⟳ Update from this game', () => vaultSaveSheet(S.sheets[it.origin.sheetId])]);
+    items.push(['✎ Rename…', () => askText('Name', it.name, n => { it.name = n.trim() || it.name; if (it.sheet) it.sheet.name = it.name; if (it.look) it.look.name = it.name; vaultPut(it); })]);
+    items.push(['📁 Move to folder…', () => askText('Folder name (leave empty for none)', it.folder || '', n => { it.folder = n.trim().slice(0, 60); vaultPut(it); })]);
+    if (it.kind !== 'token') items.push([it.kind === 'character' ? '↔ Make it an NPC' : '↔ Make it a character', () => { it.kind = it.kind === 'character' ? 'npc' : 'character'; if (it.sheet) it.sheet.kind = it.kind === 'character' ? 'pc' : (it.sheet.kind === 'monster' ? 'monster' : 'npc'); vaultPut(it); }]);
+    items.push(['🖼 Change token picture…', () => pickImage(256, url => { it.look = Object.assign({ color: '#b33a3a', size: 1, faces: [] }, it.look || {}, { img: url }); vaultPut(it); })]);
+    items.push(['⧉ Duplicate', () => { const c = N.clone(it); c.id = N.uid(); c.name += ' (copy)'; if (c.sheet) c.sheet.name = c.name; delete c.origin; c.savedAt = Date.now(); vaultPut(c); }]);
+    items.push(['⇧ Download as a file', () => vaultDownload([it], it.name.replace(/[^\w-]+/g, '_') + '.tf-library.json')]);
+    items.push(['🗑 Delete', () => askConfirm('Delete "' + it.name + '" from your library?', 'Copies already in games stay.', 'Delete', () => vaultDel(it.id))]);
+    closeCtx();
+    const box = el('div', { id: 'ctx', style: 'left:' + Math.min(e.clientX, innerWidth - 230) + 'px;top:' + Math.min(e.clientY, innerHeight - items.length * 34 - 10) + 'px' });
+    for (const [label, fn] of items) box.appendChild(el('button', { text: label, onclick: () => { closeCtx(); fn(); } }));
+    document.body.appendChild(box);
+  }
+  // pick from the library without leaving the Sheets tab
+  async function openVaultPicker() {
+    const all = (await vaultAll()).filter(x => x.kind !== 'token');
+    const m = modal('📦 Add from my library');
+    if (!all.length) { m.append(el('p', { class: 'dim', text: 'Your library is empty. Open a character and click "📦 Save to library", or use the Library tab.' })); return; }
+    const q = el('input', { class: 'grow', placeholder: 'Search' }); const list = el('div', { class: 'col', style: 'gap:4px;max-height:60vh;overflow:auto;margin-top:8px' });
+    const draw = () => { list.textContent = ''; const t = q.value.trim().toLowerCase(); for (const it of all.filter(x => !t || x.name.toLowerCase().includes(t)).sort((a, b) => a.name.localeCompare(b.name))) list.append(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('b', { text: it.name }), el('div', { class: 'dim', style: 'font-size:12px', text: (it.kind === 'character' ? 'Character' : 'NPC / monster') + (it.folder ? ' · ' + it.folder : '') })),
+      el('button', { class: 'small', text: '+ Add', onclick: () => { vaultUse(it, false); closeModal(); } }), activeMap() ? el('button', { class: 'small primary', text: 'Add & place', onclick: () => { closeModal(); vaultUse(it, true); } }) : null)); };
+    q.oninput = draw; draw(); m.append(q, list);
+  }
+
   // ================= RIGHT-CLICK: only the game's own menus =================
   // (text boxes keep the normal copy / paste menu)
   document.addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]'))) e.preventDefault(); });
@@ -1484,5 +1625,5 @@
       s.features.filter(f => !f.kind || f.kind === 'trait').map(f => '<p><b><i>' + N.esc(f.name) + '.</i></b> ' + N.esc(f.text) + '</p>').join('') +
       (s.attacks.length || s.features.some(f => f.kind === 'action') ? '<h3>Actions</h3>' : '') + s.attacks.map(a => '<p><b><i>' + N.esc(a.name) + '.</i></b> ' + sign(N.attackInfo(s, a, E).hit) + ' to hit, ' + N.esc(a.range || '5') + ' ft. Hit: ' + N.esc(N.attackInfo(s, a, E).dmg) + ' ' + N.esc(a.type) + ' damage.</p>').join('') +
       ['action', 'bonus', 'reaction', 'legendary'].map(k => { const fs = s.features.filter(f => f.kind === k); return fs.length ? (k === 'action' ? '' : '<h3>' + ({ bonus: 'Bonus Actions', reaction: 'Reactions', legendary: 'Legendary Actions' })[k] + '</h3>') + fs.map(f => '<p><b><i>' + N.esc(f.name) + '.</i></b> ' + N.esc(f.text) + '</p>').join('') : ''; }).join('');
-    m.append(box, isGM() ? el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: '+ Add to game', onclick: () => { addMonster(N.clone(s), false); closeModal(); } }), activeMap() ? el('button', { class: 'pink', text: '+ Add & place on map', onclick: () => { addMonster(N.clone(s), true); closeModal(); } }) : null) : null);
+    m.append(box, isGM() ? el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { class: 'ghost', text: '📦 Save to my library', onclick: async () => { const it = { id: N.uid(), kind: 'npc', name: s.name, folder: vaultFolder || '', sheet: N.clone(s), look: null, savedAt: Date.now() }; await vaultPut(it); toast('📦 Saved  + s.name +  to your library'); } }), el('div', { class: 'grow' }), el('button', { class: 'primary', text: '+ Add to game', onclick: () => { addMonster(N.clone(s), false); closeModal(); } }), activeMap() ? el('button', { class: 'pink', text: '+ Add & place on map', onclick: () => { addMonster(N.clone(s), true); closeModal(); } }) : null) : null);
   }

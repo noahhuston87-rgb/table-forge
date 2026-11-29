@@ -40,8 +40,8 @@
     open() {
       if (this._db) return Promise.resolve(this._db);
       return new Promise((res, rej) => {
-        const r = indexedDB.open('table-forge', 3);
-        r.onupgradeneeded = () => { const db = r.result; for (const n of ['games', 'audio', 'audiocache', 'books', 'booktext', 'core']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); };
+        const r = indexedDB.open('table-forge', 4);
+        r.onupgradeneeded = () => { const db = r.result; for (const n of ['games', 'audio', 'audiocache', 'books', 'booktext', 'core', 'vault']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); };
         r.onsuccess = () => { this._db = r.result; res(this._db); };
         r.onerror = () => rej(r.error);
       });
@@ -405,7 +405,7 @@
     if (t === 'map') { document.body.classList.add('mtab-map'); $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'map')); requestAnimationFrame(resizeCanvas); return; }
     document.body.classList.remove('mtab-map'); curTab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $$('.pane').forEach(p => p.classList.toggle('hidden', p.id !== 'pane-' + t)); renderPane(); }
   $$('#tabs button').forEach(b => b.onclick = () => selectTab(b.dataset.tab));
-  function renderPane() { if (!S) return; const pn = $('#pane-' + curTab); if (pn && pn.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return; if (curTab === 'sheets') renderSheets(); else if (curTab === 'init') renderInit(); else if (curTab === 'maps') renderMaps(); else if (curTab === 'journal') renderJournal(); else if (curTab === 'audio') renderAudio(); else if (curTab === 'books') renderBooks(); }
+  function renderPane() { if (!S) return; const pn = $('#pane-' + curTab); if (pn && pn.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return; if (curTab === 'sheets') renderSheets(); else if (curTab === 'init') renderInit(); else if (curTab === 'maps') renderMaps(); else if (curTab === 'journal') renderJournal(); else if (curTab === 'audio') renderAudio(); else if (curTab === 'books') renderBooks(); else if (curTab === 'vault') renderVault(); }
 
   // ================= CHAT =================
   const renderedMsgs = new Set();
@@ -729,6 +729,8 @@
       items.push([t.hidden ? 'Show to players' : 'Hide from players', () => upd({ hidden: !t.hidden })]);
       items.push(['Link to a character…', () => linkTokenDialog(t)]);
     }
+    if (canMoveToken(t) || isGM()) items.push(['📦 Save token to my library', () => vaultSaveToken(t)]);
+    if (t.sheetId && S.sheets[t.sheetId] && canEditSheet(S.sheets[t.sheetId])) items.push(['📦 Save character to my library', () => vaultSaveSheet(S.sheets[t.sheetId])]);
     if (canMoveToken(t)) items.push(['Delete token', () => request({ type: 'token.delete', mapId: m.id, id: t.id })]);
     if (!items.length) return;
     const box = el('div', { id: 'ctx', style: 'left:' + Math.min(x, innerWidth - 190) + 'px;top:' + Math.min(y, innerHeight - items.length * 34 - 10) + 'px' });
@@ -935,7 +937,8 @@
     const box = $('#sheetsPane'); box.textContent = '';
     box.append(el('div', { class: 'row' },
       el('button', { class: 'primary grow', text: '+ New character', onclick: () => newSheet('pc') }),
-      el('button', { class: 'pink grow', text: '⇩ Import', title: 'Load a character file (.json) saved from Table Forge', onclick: importCharacterFile })));
+      el('button', { class: 'pink grow', text: '⇩ Import', title: 'Load a character file (.json) saved from Table Forge', onclick: importCharacterFile })),
+      el('button', { text: '📦 Add from my library', title: 'Characters and NPCs you saved, from any game', onclick: openVaultPicker }));
     if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'grow', text: '+ New NPC', onclick: () => newSheet('npc') }), el('button', { class: 'grow', text: '+ New monster', onclick: () => newSheet('monster') })),
       el('button', { class: 'pink', text: '🐉 Monster library (core rules + homebrew)', onclick: openNpcLibrary }));
     const list = Object.values(S.sheets).sort((a, b) => ((b.ownerId === me.id) - (a.ownerId === me.id)) || ((a.kind === 'pc') ? -1 : 1) - ((b.kind === 'pc') ? -1 : 1) || a.name.localeCompare(b.name));
@@ -1174,6 +1177,7 @@
       ed ? el('button', { class: 'small ghost', style: 'margin-top:6px', text: 'Edit toggles…', onclick: () => editModsDialog(s, () => openSheetModal(s.id)) }) : null);
     const notes = el('div', { class: 'box full' }, el('h3', { text: 'NOTES · BACKSTORY · ALLIES' }), el('textarea', { disabled: !ed, style: 'width:100%;min-height:160px', value: s.notes, onchange: change(v => { s.notes = v; }, false) }));
     const foot = el('div', { class: 'row full' }, el('div', { class: 'grow' }),
+      ed ? el('button', { class: 'pink', text: '📦 Save to library', title: 'Keep a copy on this computer to use in any game (saving again updates it)', onclick: () => vaultSaveSheet(s) }) : null,
       ed ? el('button', { class: 'ghost', text: 'Download sheet', onclick: () => downloadJSON({ type: 'tf-character', sheet: s }, s.name.replace(/[^\w-]+/g, '_') + '.tf-character.json') }) : null,
       isGM() ? el('button', { class: 'ghost', text: 'Duplicate', title: 'Make a copy (for more monsters of the same kind)', onclick: () => { const c = N.clone(s); delete c.id; c.name = s.name.replace(/ #\d+$/, '') + ' #' + (Object.values(S.sheets).filter(x => x.name.startsWith(s.name.replace(/ #\d+$/, ''))).length + 1); request({ type: 'sheet.upsert', sheet: c }); toast('Copied: ' + c.name); } }) : null,
       ed ? el('button', { class: 'ghost danger', text: 'Delete', onclick: () => askConfirm('Delete ' + s.name + '?', 'This sheet is removed for everyone.', 'Delete', () => request({ type: 'sheet.delete', id: s.id })) }) : null,
