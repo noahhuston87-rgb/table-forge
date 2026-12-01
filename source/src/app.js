@@ -1063,18 +1063,29 @@
           el('input', { type: 'checkbox', checked: v.save, disabled: !ed, title: 'Proficient in this saving throw', onchange: change(x => { v.save = x; }) }),
           el('button', { class: 'small ghost', text: 'Save ' + sign(N.saveBonus(s, a, E)), title: 'Roll a ' + N.ABIL_NAMES[a] + ' saving throw', onclick: () => d20Roll(s, N.saveBonus(s, a, E), s.name + ': ' + N.ABIL_NAMES[a] + ' save', 'save') })));
     }));
-    const skillRows = el('div', { class: 'skills5' + (ed ? ' editing' : '') }, ...N.skillsOf(s).map(([k, nm, a, custom]) => {
-      const r = N.skillRank(s, k);
-      const cycle = el('button', { class: 'small ghost pr', text: r === 2 ? '◆' : r === 1 ? '●' : '○', title: ed ? 'Click: not proficient → proficient → expertise' : 'Proficiency (click ✏ Edit to change)', disabled: !ed, onclick: () => { s.skills[k] = (r + 1) % 3; if (!s.skills[k]) delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } });
-      const roll = el('button', { class: 'small', text: sign(N.skillBonus(s, k, E)), title: 'Roll ' + nm, onclick: () => d20Roll(s, N.skillBonus(s, k, E), s.name + ': ' + nm, 'check') });
-      if (!ed) return el('div', { class: 'sk5' + (r ? ' trained' : '') }, cycle, el('span', { class: 'n', text: nm }), el('span', { class: 's', text: a }), roll);
-      const rename = el('input', { class: 'n', value: nm, title: 'Rename this skill', onchange: e => { const v = e.target.value.trim(); if (custom) { const c = s.customSkills.find(x => x.key === k); if (c) c.name = v || c.name; } else { s.skillNames = s.skillNames || {}; const base = N.SKILLS.find(x => x[0] === k)[1]; if (!v || v === base) delete s.skillNames[k]; else s.skillNames[k] = v; } saveSheetSoon(); renderSheetModal(false); } });
-      const abSel = el('select', { class: 's', title: 'Which ability this skill uses', onchange: e => { if (custom) { const c = s.customSkills.find(x => x.key === k); if (c) c.abil = e.target.value; } else { s.skillAbil = s.skillAbil || {}; const base = N.SKILLS.find(x => x[0] === k)[2]; if (e.target.value === base) delete s.skillAbil[k]; else s.skillAbil[k] = e.target.value; } saveSheetSoon(); renderSheetModal(false); } }, ...N.ABILS.map(x => el('option', { value: x, text: x, selected: x === a })));
-      const del = el('button', { class: 'small ghost danger', text: '✕', title: custom ? 'Delete this skill' : 'Hide this skill (you can bring it back)', onclick: () => { if (custom) s.customSkills = s.customSkills.filter(x => x.key !== k); else { s.skillHidden = (s.skillHidden || []).concat([k]); } delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } });
+    // skills grouped under the ability they use, A to Z inside each group
+    const skillRow = ([k, nm, a, custom]) => {
+      const r = N.skillRank(s, k); const base = custom ? null : N.SKILLS.find(x => x[0] === k)[2];
+      const cycle = el('button', { class: 'small ghost pr', text: r === 2 ? '◆' : r === 1 ? '●' : '○', title: r === 2 ? 'Expertise' : r === 1 ? 'Proficient' : 'Not proficient', disabled: !ed, onclick: () => { s.skills[k] = (r + 1) % 3; if (!s.skills[k]) delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } });
+      const roll = el('button', { class: 'small sb', text: sign(N.skillBonus(s, k, E)), title: 'Roll ' + nm, onclick: () => d20Roll(s, N.skillBonus(s, k, E), s.name + ': ' + nm, 'check') });
+      const tag = base && base !== a ? el('span', { class: 'moved', text: 'usually ' + base, title: 'This skill normally uses ' + N.ABIL_NAMES[base] }) : custom ? el('span', { class: 'moved', text: 'custom' }) : null;
+      if (!ed) return el('div', { class: 'sk5' + (r ? ' trained' : '') }, cycle, el('span', { class: 'n', text: nm }), tag, roll);
+      const rename = el('input', { class: 'n', value: nm, title: 'Rename this skill', onchange: e => { const v = e.target.value.trim(); if (custom) { const c = s.customSkills.find(x => x.key === k); if (c) c.name = v || c.name; } else { s.skillNames = s.skillNames || {}; const bn = N.SKILLS.find(x => x[0] === k)[1]; if (!v || v === bn) delete s.skillNames[k]; else s.skillNames[k] = v; } saveSheetSoon(); renderSheetModal(false); } });
+      const abSel = el('select', { class: 's', title: 'Which ability this skill uses', onchange: e => { if (custom) { const c = s.customSkills.find(x => x.key === k); if (c) c.abil = e.target.value; } else { s.skillAbil = s.skillAbil || {}; if (e.target.value === base) delete s.skillAbil[k]; else s.skillAbil[k] = e.target.value; } saveSheetSoon(); renderSheetModal(false); } }, ...N.ABILS.map(x => el('option', { value: x, text: x, selected: x === a })));
+      const del = el('button', { class: 'small ghost danger', text: '✕', title: custom ? 'Delete this skill' : 'Hide this skill (you can bring it back)', onclick: () => { if (custom) s.customSkills = s.customSkills.filter(x => x.key !== k); else s.skillHidden = (s.skillHidden || []).concat([k]); delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } });
       return el('div', { class: 'sk5 ed' + (r ? ' trained' : '') }, cycle, rename, abSel, roll, del);
+    };
+    const allSkills = N.skillsOf(s);
+    const skillRows = el('div', { class: 'skillgroups' + (ed ? ' editing' : '') }, ...N.ABILS.map(ab => {
+      const list = allSkills.filter(x => x[2] === ab).sort((p, q) => p[1].localeCompare(q[1]));
+      if (!list.length && !ed) return null;
+      return el('div', { class: 'skgroup' },
+        el('div', { class: 'skhead' }, el('b', { text: N.ABIL_NAMES[ab] }), el('span', { class: 'dim', text: ab + ' ' + sign(N.abilMod(s, ab)) }),
+          ed ? el('button', { class: 'small ghost', text: '+', title: 'New ' + N.ABIL_NAMES[ab] + ' skill', onclick: () => { s.customSkills = s.customSkills || []; s.customSkills.push({ key: 'c_' + N.uid(8), name: 'New skill', abil: ab }); saveSheetSoon(); renderSheetModal(false); setTimeout(() => { const ins = $$('.skillgroups.editing .sk5 input.n').filter(i => i.value === 'New skill'); const i = ins[ins.length - 1]; if (i) { i.focus(); i.select(); } }, 30); } }) : null),
+        ...(list.length ? list.map(skillRow) : [el('div', { class: 'dim', style: 'font-size:.75rem;padding:2px 0', text: 'No skills' })]));
     }));
     const skillTools = ed ? el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:6px' },
-      el('button', { class: 'small', text: '+ New skill', onclick: () => { s.customSkills = s.customSkills || []; s.customSkills.push({ key: 'c_' + N.uid(8), name: 'New skill', abil: 'INT' }); saveSheetSoon(); renderSheetModal(false); setTimeout(() => { const ins = $$('.skills5.editing input.n'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } }, 30); } }),
+      el('span', { class: 'dim', style: 'font-size:.75rem', text: 'Click + on a group to add a skill there.' }),
       (s.skillHidden || []).length ? el('button', { class: 'small ghost', text: 'Bring back hidden skills (' + s.skillHidden.length + ')', onclick: () => { s.skillHidden = []; saveSheetSoon(); renderSheetModal(false); } }) : null,
       (Object.keys(s.skillNames || {}).length || Object.keys(s.skillAbil || {}).length) ? el('button', { class: 'small ghost', text: 'Reset names & abilities', title: 'Standard skill names and abilities again (your custom skills stay)', onclick: () => { s.skillNames = {}; s.skillAbil = {}; saveSheetSoon(); renderSheetModal(false); } }) : null) : null;
     const tile = (k, v, sub, onclick) => el('div', { class: 'tile' + (onclick ? ' click' : ''), onclick }, el('div', { class: 'tk', text: k }), el('div', { class: 'tv', text: v }), el('div', { class: 'ts', text: sub }));
@@ -1107,7 +1118,7 @@
         lbl('Initiative extra'), inp(s.initExtra, v => { s.initExtra = v; }, { type: 'number', style: 'width:56px' }),
         el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.jack, disabled: !ed, onchange: change(x => { s.jack = x; }) }), 'Jack of All Trades')));
     const mainBox = [el('div', { class: 'box full' }, advBar(), el('h3', { text: 'ABILITIES · CLICK TO ROLL CHECKS AND SAVES' }), abilBox, tiles, statusBox, deathBox, restRow),
-      el('div', { class: 'box' }, el('h3', { text: 'SKILLS · ○ none ● proficient ◆ expertise' + (ed ? ' · rename, change ability, add or remove' : '') }), skillRows, skillTools), defBox];
+      el('div', { class: 'box' }, el('h3', { text: 'SKILLS · ○ none ● proficient ◆ expertise' + (ed ? ' · rename, change ability, add or remove' : '') }), el('div', { class: 'dim', style: 'font-size:.75rem;margin:-4px 0 6px', text: 'Passive Perception ' + N.passive(s, 'perception', E) + ' · Passive Insight ' + N.passive(s, 'insight', E) + ' · Passive Investigation ' + N.passive(s, 'investigation', E) }), skillRows, skillTools), defBox];
 
     // ---- attacks ----
     const at = el('table', { class: 'wt' }, el('tr', null, ...['Attack', 'Ability', 'Prof', 'Bonus', 'Damage', 'Type', 'Range', E === '2024' ? 'Mastery' : null, 'Ammo', ''].filter(Boolean).map(h => el('th', { text: h }))));

@@ -723,3 +723,13 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .fogmode{ display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;text-transform:none;letter-spacing:0;padding:8px;white-space:normal }
 .fogmode small{ color:var(--dim);font-size:.72rem;line-height:1.3 } .fogmode.on{ border:2px solid var(--p);background:color-mix(in srgb,var(--p) 15%,transparent);box-shadow:0 0 10px var(--glow) }
 @media (max-width:760px){ .fogmodes{ grid-template-columns:1fr } }
+
+/* skills grouped by ability */
+.skillgroups{ display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px }
+.skgroup{ border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;background:color-mix(in srgb,var(--p) 3%,transparent) }
+.skhead{ display:flex;align-items:center;gap:8px;border-bottom:2px solid color-mix(in srgb,var(--p) 35%,transparent);padding-bottom:3px;margin-bottom:3px;font-family:var(--display) }
+.skhead b{ flex:1;color:var(--p);letter-spacing:.04em } .skhead button{ padding:0 7px }
+.skillgroups .sk5{ border-bottom:1px dotted color-mix(in srgb,var(--line) 70%,transparent) } .skillgroups .sk5:last-child{ border-bottom:0 }
+.sk5 .sb{ min-width:46px;text-align:center } .sk5 .moved{ font-size:.65rem;color:var(--dim);font-style:italic;white-space:nowrap }
+.skillgroups.editing{ grid-template-columns:repeat(auto-fill,minmax(320px,1fr)) }
+.modal:not(.editing) .sheet input::placeholder,.modal:not(.editing) .sheet textarea::placeholder{ color:transparent!important;-webkit-text-fill-color:transparent!important }
