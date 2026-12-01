@@ -254,10 +254,10 @@
     if (track.url) return track.url;
     if (srcCache.has(track.id)) return srcCache.get(track.id);
     let data = null;
-    try { const rec = await DB.get(track.id, role === 'host' ? 'audio' : 'audiocache'); data = rec && rec.data; } catch (e) { }
+    // the DM's music lives on the DM's computer; players only hold it in memory while they play
+    if (role === 'host') { try { const rec = await DB.get(track.id, 'audio'); data = rec && rec.data; } catch (e) { } }
     if (!data && role === 'client' && net.conn && net.conn.open) {
       data = await new Promise(res => { audioWaiters.set(track.id, res); net.conn.send({ t: 'audio.get', id: track.id }); setTimeout(() => { if (audioWaiters.has(track.id)) { audioWaiters.delete(track.id); res(null); } }, 120000); });
-      if (data) DB.put({ id: track.id, data, at: Date.now() }, 'audiocache').catch(() => { });
     }
     if (!data) return null;
     const u = dataToBlobUrl(data); srcCache.set(track.id, u); return u;
@@ -1310,18 +1310,26 @@
   function tokenFor(sheetId) { for (const m of Object.values(S.maps)) for (const t of Object.values(m.tokens)) if (t.sheetId === sheetId) return t; return null; }
   function thumbOf(it) { return (it.look && it.look.img) || (it.sheet && it.sheet.portrait) || ''; }
   // save a character / NPC sheet (and its token's look). Saving the same one again from the same game updates it.
-  async function vaultSaveSheet(sh, asNew) {
+  async function vaultSaveSheet(sh, asNew, quiet) {
     const all = await vaultAll(); const src = N.clone(sh); const t = tokenFor(sh.id);
     const kind = sh.kind === 'pc' ? 'character' : 'npc';
     let it = !asNew && all.find(x => x.origin && x.origin.sheetId === sh.id && x.origin.game === S.id);
-    if (it) { it.sheet = src; it.name = sh.name; if (t) it.look = lookOf(t); it.kind = kind; await vaultPut(it); toast('📦 Updated "' + sh.name + '" in your library'); return it; }
-    it = { id: N.uid(), kind, name: sh.name, folder: vaultFolder || '', sheet: src, look: lookOf(t), savedAt: Date.now(), origin: { game: S.id, gameName: S.name, sheetId: sh.id } };
-    await vaultPut(it); toast('📦 Saved "' + sh.name + '" to your library'); return it;
+    if (it) { it.sheet = src; it.name = sh.name; if (t) it.look = lookOf(t); it.kind = kind; await vaultPut(it); if (!quiet) toast('📦 Updated "' + sh.name + '" in your library'); return it; }
+    it = { id: N.uid(), kind, name: sh.name, folder: quiet ? S.name : (vaultFolder || ''), sheet: src, look: lookOf(t), savedAt: Date.now(), origin: { game: S.id, gameName: S.name, sheetId: sh.id }, auto: !!quiet };
+    await vaultPut(it); if (!quiet) toast('📦 Saved "' + sh.name + '" to your library'); return it;
   }
   async function vaultSaveToken(t) {
     const it = { id: N.uid(), kind: 'token', name: t.name || 'Token', folder: vaultFolder || '', look: Object.assign(lookOf(t), { name: t.name || '' }), savedAt: Date.now() };
     await vaultPut(it); toast('📦 Saved token "' + it.name + '" to your library');
   }
+  // keep a copy of every character you own in your library automatically (the game itself stays with the DM)
+  const autoKeepOn = () => LS.get('tf-auto-keep', true);
+  const keepTimers = {};
+  function autoKeep(sh) {
+    if (!S || !sh || sh.ownerId !== me.id || !autoKeepOn()) return;
+    clearTimeout(keepTimers[sh.id]); keepTimers[sh.id] = setTimeout(() => { const cur = S && S.sheets[sh.id]; if (cur && cur.ownerId === me.id) vaultSaveSheet(cur, false, true).catch(() => { }); }, 2500);
+  }
+  function autoKeepAll() { if (S) for (const sh of Object.values(S.sheets)) autoKeep(sh); }
   // put a library item into the current game
   function vaultUse(it, place) {
     if (!S) return;
@@ -1372,7 +1380,9 @@
     const all = await vaultAll(); box.textContent = '';
     const folders = [...new Set(all.map(x => x.folder || '').filter(Boolean))].sort();
     if (vaultFolder && !folders.includes(vaultFolder)) vaultFolder = '';
-    box.append(el('div', { class: 'dim', style: 'font-size:.8rem;margin-bottom:6px', text: 'Your own library on this computer: tokens, NPCs and characters you can bring into any game. Only you can see it.' }));
+    box.append(el('div', { class: 'dim', style: 'font-size:.8rem;margin-bottom:6px', text: 'Your own library on this computer: tokens, NPCs and characters you can bring into any game. Only you can see it.' }),
+      el('label', { class: 'row', style: 'font-size:.8rem;margin-bottom:6px' }, el('input', { type: 'checkbox', checked: autoKeepOn(), onchange: e => { LS.set('tf-auto-keep', e.target.checked); if (e.target.checked) autoKeepAll(); } }), 'Keep a copy of my characters here automatically (in a folder named after the game)'),
+      el('details', { style: 'font-size:.78rem;margin-bottom:8px' }, el('summary', { class: 'dim', text: 'What is stored where?' }), el('div', { class: 'dim', style: 'line-height:1.5;padding:4px 0', text: (isGM() ? 'You are the DM: ' : '') + 'The game itself (maps, tokens, every character, journal, music, homebrew, chat) is stored only on the DM\'s computer. Players\' apps only hold it while they are playing. A player\'s computer keeps just: the list of games they joined, their private notepad, the places they have seen in fog, their settings and look, the core rules and books they added, and this Library (their own characters and tokens).' })));
     const q = el('input', { class: 'grow', placeholder: 'Search your library', value: vaultQ, oninput: e => { vaultQ = e.target.value; drawList(); } });
     box.append(el('div', { class: 'row' }, q, el('button', { class: 'small', text: '⇩ Import', title: 'Load a library file, or a character file', onclick: vaultImport }), el('button', { class: 'small ghost', text: '⇧ Export', title: 'Save your whole library (or this folder) as a file: move it to another computer or share it', onclick: () => { const items = all.filter(x => !vaultFolder || x.folder === vaultFolder); if (!items.length) return toast('Nothing to export yet', true); vaultDownload(items, 'table-forge-library' + (vaultFolder ? '-' + vaultFolder.replace(/[^\w-]+/g, '_') : '') + '.json'); } })),
       el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...VAULT_KINDS.map(([k, l]) => el('button', { class: 'small' + (vaultKind === k ? ' primary' : ' ghost'), text: l + ' (' + (k === 'all' ? all.length : all.filter(x => x.kind === k).length) + ')', onclick: () => { vaultKind = k; LS.set('tf-vault-kind', k); renderVault(); } }))),

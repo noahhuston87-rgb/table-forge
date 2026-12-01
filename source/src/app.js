@@ -28,6 +28,8 @@
   // ---------- identity ----------
   const me = { id: LS.get('tf-id', null), name: LS.get('tf-name', ''), color: LS.get('tf-color', '#d4a017') };
   if (!me.id) { me.id = 'u' + N.uid(12); LS.set('tf-id', me.id); }
+  // older versions kept the DM's music on players' computers; the game's files now stay with the DM
+  setTimeout(() => { if (!LS.get('tf-audiocache-cleared', false)) DB.tx('audiocache', 'readwrite', st => st.clear()).then(() => LS.set('tf-audiocache-cleared', true)).catch(() => { }); }, 3000);
   const DESKTOP = !!window.tfDesktop; // running inside the installed desktop app
   const ONLINE = !DESKTOP && /^https?:$/.test(location.protocol);
   const APP_URL = ONLINE ? location.origin + location.pathname : '';
@@ -203,6 +205,7 @@
     if (!d || typeof d !== 'object') return;
     if (d.t === 'welcome') {
       S = N.upgrade(d.state); me.id = d.you; setNet('on', 'Connected'); clockSkew = (d.hostNow || Date.now()) - Date.now();
+      setTimeout(autoKeepAll, 1500);
       const joins = LS.get('tf-joins', []).filter(j => j.code !== joinCode); joins.unshift({ code: joinCode, name: S.name, at: Date.now() }); LS.set('tf-joins', joins.slice(0, 12));
       fitView(true); renderAll(true); checkPendingImport(); applyTheme(); applyMusic();
     } else if (d.t === 'ops' && S) { for (const op of d.ops) N.apply(S, op); onOps(d.ops); }
@@ -332,6 +335,7 @@
       if (op.type === 'player.map' && op.pid === me.id) toast('🗺 The DM moved you to ' + ((S.maps[N.mapFor(S, me.id)] || {}).name || 'another map'));
       if (op.type === 'map.activate' && !isGM() && !(S.playerMaps || {})[me.id]) toast('🗺 Now showing: ' + ((S.maps[op.id] || {}).name || 'a new map'));
       if (op.type === 'sheet.upsert' && openSheet && openSheet.id === op.sheet.id) refreshOpenSheet(op.sheet);
+      if (op.type === 'sheet.upsert') autoKeep(op.sheet);
       if (op.type === 'sheet.delete' && openSheet && openSheet.id === op.id) closeModal();
       if (op.type === 'music.set') applyMusic();
       if (op.type === 'meta' && op.theme !== undefined) applyTheme();

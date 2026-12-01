@@ -24,6 +24,10 @@ These warnings show up because the app isn't signed by a paid developer account.
 - **DM:** open the app, type your name, pick the **2014** or **2024** rules, click **Create new game**, then **Invite players** and send them the message it gives you. Your app is the game server: keep it open while you play. Games are saved on your computer, and you can have as many as you like.
 - **Players:** open the app, type your name, paste the game code under **Join a game**, and click **Join**.
 
+## Where things are stored
+
+The **DM's app holds the game**: maps, tokens, every character (players' too), journal, music, homebrew and chat are saved only on the DM's computer. Players' apps only hold the game while they're playing. A player's computer keeps just their own memory of it: the list of games they joined, their private notepad, the places they've seen in the fog, their settings and look, the core rules and books they added, and their **Library**, which automatically keeps a copy of the characters they own (this can be switched off).
+
 ## Core rules vs. homebrew
 
 - **Core rules (every game):** in the **Books** tab, click **Download the core rules** once. This gets the free D&D System Reference Document (SRD 5.1 for 2014, SRD 5.2 for 2024): spells, monsters, magic items, equipment, conditions, classes and more. It's kept on your computer and used in every game. You can also add your own PDF rulebooks; they work in every game too.

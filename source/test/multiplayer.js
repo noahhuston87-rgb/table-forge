@@ -45,6 +45,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await pl.click('.sheettabs button:has-text("Attacks")'); await pl.click('text=+ Melee weapon'); await sleep(500);
   await pl.click('.sheet button:has-text("Close")'); await sleep(300);
   await pl.click('#sheetsPane .item >> text=Place'); await sleep(500);
+  // the player's own character is copied into their library automatically; the game itself is not stored by the player
+  await sleep(3000);
+  const kept = await pl.evaluate(() => new Promise(res => { const r = indexedDB.open('table-forge'); r.onsuccess = () => { const db = r.result; const out = {}; const t = db.transaction(['vault', 'games', 'audiocache'], 'readonly'); t.objectStore('vault').getAll().onsuccess = e => { out.vault = e.target.result.filter(x => x.auto).map(x => x.name); }; t.objectStore('games').getAll().onsuccess = e => { out.games = e.target.result.map(g => g.name); }; t.oncomplete = () => res(out); }; }));
+  console.log('auto-kept in library:', kept.vault.join(', '), '| games saved in this browser (the DM\'s):', kept.games.join(', '));
+  if (!kept.vault.length) throw new Error('player character was not kept in the library');
   // DM moves the goblin next to the player's token via the map data, then the player targets & attacks it
   const ok = await gm.evaluate(() => true);
   // DM: drag is fiddly, so the player targets by right-clicking near the goblin instead → we use the target tool scan

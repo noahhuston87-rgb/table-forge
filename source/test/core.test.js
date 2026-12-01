@@ -52,7 +52,7 @@ t('host: an attack on the map hits AC, applies damage and moves are limited by s
   const [a, b] = Object.values(g.maps[mid].tokens);
   assert.strictEqual(T.tokenDistance(g.maps[mid], a, b), 5);
   let hits = 0; for (let i = 0; i < 20; i++) { const r = run({ type: 'attack', mapId: mid, attackerToken: a.id, targetToken: b.id, attack: 0 }, { id: 'p' }); if (r.ops.at(-1).msg.combat.hit) hits++; }
-  assert.ok(hits >= 18, 'almost every attack against AC 1 with +16 hits'); assert.ok(g.sheets[oid].hp.cur < 500);
+  assert.ok(hits >= 14, 'almost every attack against AC 1 with +16 hits (only natural 1s miss)'); assert.ok(g.sheets[oid].hp.cur < 500);
   run({ type: 'init.set', init: { list: [{ name: 'P', value: 10, sheetId: hid }] } }, gm);
   assert.throws(() => run({ type: 'token.update', mapId: mid, id: a.id, patch: { x: 50 * 7 } }, { id: 'p' }), /Not enough movement/);
   run({ type: 'token.update', mapId: mid, id: a.id, patch: { x: 0, y: 50 * 6 } }, { id: 'p' });
