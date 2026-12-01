@@ -213,6 +213,8 @@
     if (!state.journal.folders) state.journal.folders = {};
     if (!state.journal.entries) state.journal.entries = {};
     if (!state.homebrew) state.homebrew = {};
+    if (!state.playerMaps) state.playerMaps = {};
+    for (const id in state.maps) { const m = state.maps[id]; if (!m.fog) m.fog = blankFog(); if (!m.walls) m.walls = []; }
     if (!state.settings) state.settings = { coreBooks: true };
     if (!state.audio) state.audio = { tracks: {}, music: { playing: false, track: null, startedAt: 0, offset: 0, loop: true, volume: 0.6 } };
     if (!state.audio.tracks) state.audio.tracks = {};
@@ -220,9 +222,11 @@
     return state;
   }
   function newMap(name, img, w, h) {
-    return { id: uid(), name: str(name || 'Map', 80), img: img || '', w: w || 2000, h: h || 1400, grid: { size: 70, show: true, ox: 0, oy: 0, color: '', alpha: 0.25, ft: 5 }, tokens: {}, bg: '#1b1610' };
+    return { id: uid(), name: str(name || 'Map', 80), img: img || '', w: w || 2000, h: h || 1400, grid: { size: 70, show: true, ox: 0, oy: 0, color: '', alpha: 0.25, ft: 5 }, tokens: {}, bg: '#1b1610', fog: blankFog(), walls: [] };
   }
 
+  // fog of war: mode 'off' | 'manual' (the DM paints darkness and reveals it) | 'vision' (walls, light and darkvision)
+  function blankFog() { return { mode: 'off', startDark: true, shapes: [], light: 'dark', shared: false, explored: true, doors: true }; }
   const MAX_CHAT = 400;
   // apply a committed op (host and clients run the same thing)
   function apply(state, op) {
@@ -230,10 +234,17 @@
       case 'chat': state.chat.push(op.msg); if (state.chat.length > MAX_CHAT) state.chat.splice(0, state.chat.length - MAX_CHAT); break;
       case 'player.upsert': state.players[op.player.id] = Object.assign(state.players[op.player.id] || {}, op.player); break;
       case 'meta': if (op.name) state.name = op.name; if (op.theme !== undefined) state.theme = op.theme; if (op.edition) state.edition = op.edition; if (op.settings) state.settings = Object.assign({}, state.settings, op.settings); break;
-      case 'map.add': state.maps[op.map.id] = op.map; if (!state.activeMapId) state.activeMapId = op.map.id; break;
+      case 'map.add': if (!op.map.fog) op.map.fog = blankFog(); if (!op.map.walls) op.map.walls = []; state.maps[op.map.id] = op.map; if (!state.activeMapId) state.activeMapId = op.map.id; break;
       case 'map.update': if (state.maps[op.id]) { const m = state.maps[op.id]; const k0 = op.patch.scaleTokens; if (k0) { for (const t of Object.values(m.tokens)) { t.x = Math.round(t.x * k0); t.y = Math.round(t.y * k0); } m.grid = Object.assign({}, m.grid, { ox: Math.round((m.grid.ox || 0) * k0), oy: Math.round((m.grid.oy || 0) * k0) }); } if (op.patch.grid) m.grid = Object.assign({}, m.grid, op.patch.grid); for (const k of ['name', 'bg', 'img', 'w', 'h']) if (op.patch[k] !== undefined) m[k] = op.patch[k]; } break;
-      case 'map.delete': delete state.maps[op.id]; if (state.activeMapId === op.id) state.activeMapId = Object.keys(state.maps)[0] || null; break;
-      case 'map.activate': if (state.maps[op.id]) state.activeMapId = op.id; break;
+      case 'map.delete': delete state.maps[op.id]; if (state.activeMapId === op.id) state.activeMapId = Object.keys(state.maps)[0] || null; if (state.playerMaps) for (const pid in state.playerMaps) if (state.playerMaps[pid] === op.id) delete state.playerMaps[pid]; break;
+      case 'map.activate': if (state.maps[op.id]) { state.activeMapId = op.id; if (op.everyone) state.playerMaps = {}; } break;
+      case 'player.map': upgrade(state); if (op.mapId && state.maps[op.mapId]) state.playerMaps[op.pid] = op.mapId; else delete state.playerMaps[op.pid]; break;
+      case 'fog.set': { const m = state.maps[op.mapId]; if (m) { upgrade(state); Object.assign(m.fog, op.patch); } break; }
+      case 'fog.shape': { const m = state.maps[op.mapId]; if (m) { upgrade(state); m.fog.shapes.push(op.shape); if (m.fog.shapes.length > 3000) m.fog.shapes.splice(0, m.fog.shapes.length - 3000); } break; }
+      case 'fog.undo': { const m = state.maps[op.mapId]; if (m && m.fog) m.fog.shapes.pop(); break; }
+      case 'wall.add': { const m = state.maps[op.mapId]; if (m) { upgrade(state); m.walls.push(...op.walls); } break; }
+      case 'wall.update': { const m = state.maps[op.mapId]; const w = m && m.walls && m.walls.find(x => x.id === op.id); if (w) Object.assign(w, op.patch); break; }
+      case 'wall.delete': { const m = state.maps[op.mapId]; if (m && m.walls) { const del = new Set(op.ids); m.walls = m.walls.filter(w => !del.has(w.id)); } break; }
       case 'token.add': if (state.maps[op.mapId]) state.maps[op.mapId].tokens[op.token.id] = op.token; break;
       case 'token.update': { const m = state.maps[op.mapId]; if (m && m.tokens[op.id]) Object.assign(m.tokens[op.id], op.patch); break; }
       case 'token.delete': { const m = state.maps[op.mapId]; if (m) delete m.tokens[op.id]; break; }
@@ -264,7 +275,9 @@
   const COND_KEYS = CONDITIONS.map(c => c[0]);
   function cleanFaces(f) { return (Array.isArray(f) ? f : []).filter(x => x && isImg(x.img) && String(x.img).length <= 600000).slice(0, 8).map(x => ({ name: str(x.name || 'Face', 40), img: x.img })); }
   function cleanConds(c) { return [...new Set((Array.isArray(c) ? c : []).filter(k => COND_KEYS.includes(k)))]; }
-  function tokenLook(t) { return { rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
+  function cleanLight(l) { if (!l || typeof l !== 'object') return null; const b = clamp(l.bright, 0, 1000), d = clamp(l.dim, 0, 1000); return b || d ? { bright: b, dim: Math.max(b, d) } : null; }
+  function cleanVision(v) { if (!v || typeof v !== 'object') return null; return { dark: (v.dark === null || v.dark === undefined || v.dark === '') ? null : clamp(v.dark, 0, 1000), blind: !!v.blind }; }
+  function tokenLook(t) { return { light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
   function sanitizeToken(t, ownerId) {
     return Object.assign(tokenLook(t), {
       id: str(t.id || uid(), 20), x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000), size: clamp(t.size || 1, 0.25, 10),
@@ -539,13 +552,46 @@
         out.ops.push({ type: 'map.update', id: req.id, patch: p }); return out;
       }
       case 'map.delete': if (!isGM) return deny(); out.ops.push({ type: 'map.delete', id: str(req.id, 20) }); return out;
-      case 'map.activate': if (!isGM) return deny(); out.ops.push({ type: 'map.activate', id: str(req.id, 20) }); return out;
+      case 'map.activate': if (!isGM) return deny(); out.ops.push({ type: 'map.activate', id: str(req.id, 20), everyone: !!req.everyone }); return out;
+      case 'player.map': { // send one player to their own map (or back to the main map with mapId null)
+        if (!isGM) return deny('Only the DM can move players between maps'); if (!state.players[req.pid]) return deny('No such player');
+        if (req.mapId && !state.maps[req.mapId]) return deny('No such map');
+        out.ops.push({ type: 'player.map', pid: str(req.pid, 40), mapId: req.mapId ? str(req.mapId, 20) : null }); return out;
+      }
+      case 'fog.set': {
+        if (!isGM) return deny(); const m = state.maps[req.mapId]; if (!m) return deny('No such map'); const q = req.patch || {}; const p = {};
+        if (['off', 'manual', 'vision'].includes(q.mode)) p.mode = q.mode;
+        if (['day', 'dim', 'dark'].includes(q.light)) p.light = q.light;
+        for (const k of ['startDark', 'shared', 'explored', 'doors']) if (q[k] !== undefined) p[k] = !!q[k];
+        if (Array.isArray(q.shapes) && !q.shapes.length) p.shapes = [];
+        out.ops.push({ type: 'fog.set', mapId: m.id, patch: p }); return out;
+      }
+      case 'fog.shape': {
+        if (!isGM) return deny(); const m = state.maps[req.mapId]; if (!m) return deny(); const sh = req.shape || {};
+        if (!['rect', 'poly', 'circle'].includes(sh.k)) return deny('Bad shape');
+        const pts = (Array.isArray(sh.pts) ? sh.pts : []).slice(0, 4000).map(v => Math.round(clamp(v, -50000, 50000)));
+        if ((sh.k === 'rect' && pts.length !== 4) || (sh.k === 'circle' && pts.length !== 3) || (sh.k === 'poly' && pts.length < 6)) return deny('Bad shape');
+        out.ops.push({ type: 'fog.shape', mapId: m.id, shape: { k: sh.k, hide: !!sh.hide, pts } }); return out;
+      }
+      case 'fog.undo': if (!isGM) return deny(); out.ops.push({ type: 'fog.undo', mapId: str(req.mapId, 20) }); return out;
+      case 'wall.add': {
+        if (!isGM) return deny(); const m = state.maps[req.mapId]; if (!m) return deny();
+        const walls = (Array.isArray(req.walls) ? req.walls : []).slice(0, 300).map(w => ({ id: uid(8), x1: Math.round(clamp(w.x1, -50000, 50000)), y1: Math.round(clamp(w.y1, -50000, 50000)), x2: Math.round(clamp(w.x2, -50000, 50000)), y2: Math.round(clamp(w.y2, -50000, 50000)), door: !!w.door, open: false })).filter(w => w.x1 !== w.x2 || w.y1 !== w.y2);
+        if (!walls.length) return out; out.ops.push({ type: 'wall.add', mapId: m.id, walls }); return out;
+      }
+      case 'wall.update': { // open or close a door: the DM, or players when the DM allows it
+        const m = state.maps[req.mapId]; upgrade(state); const w = m && m.walls.find(x => x.id === req.id); if (!w) return deny();
+        if (!isGM && (!w.door || m.fog.doors === false)) return deny('Only the DM can do that');
+        const patch = { open: !!req.open }; if (isGM && req.door !== undefined) patch.door = !!req.door;
+        out.ops.push({ type: 'wall.update', mapId: m.id, id: w.id, patch }); return out;
+      }
+      case 'wall.delete': { if (!isGM) return deny(); const ids = (Array.isArray(req.ids) ? req.ids : []).slice(0, 5000).map(x => str(x, 12)); out.ops.push({ type: 'wall.delete', mapId: str(req.mapId, 20), ids }); return out; }
       case 'token.add': {
         const m = state.maps[req.mapId]; if (!m) return deny('No such map');
         const t = req.token || {};
         let ownerId = null;
         if (t.sheetId && state.sheets[t.sheetId]) ownerId = state.sheets[t.sheetId].ownerId || null;
-        if (!isGM) { if (!t.sheetId || !state.sheets[t.sheetId] || state.sheets[t.sheetId].ownerId !== sender.id) return deny('You can only place your own character'); if (req.mapId !== state.activeMapId) return deny(); }
+        if (!isGM) { if (!t.sheetId || !state.sheets[t.sheetId] || state.sheets[t.sheetId].ownerId !== sender.id) return deny('You can only place your own character'); if (req.mapId !== mapFor(state, sender.id)) return deny(); }
         const tok = sanitizeToken(Object.assign({}, t, { id: uid() }), ownerId);
         if (!isGM) tok.hidden = false;
         out.ops.push({ type: 'token.add', mapId: req.mapId, token: tok }); return out;
@@ -565,8 +611,11 @@
         if (q.faces !== undefined) p.faces = cleanFaces(q.faces);
         if (q.face !== undefined) p.face = clamp(q.face, 0, 8);
         if (q.conds !== undefined) p.conds = cleanConds(q.conds);
+        if (q.light !== undefined) p.light = cleanLight(q.light);
+        if (q.vision !== undefined) p.vision = cleanVision(q.vision);
         if (isGM) { if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
         const moving = (p.x !== undefined && p.x !== t.x) || (p.y !== undefined && p.y !== t.y);
+        if (moving && !isGM && m.fog && m.fog.mode === 'vision') { const half = t.size * m.grid.size / 2; if (crossesWall(m, t.x + half, t.y + half, (p.x ?? t.x) + half, (p.y ?? t.y) + half)) return deny('A wall is in the way'); }
         if (moving && combatOn(state) && t.sheetId && state.sheets[t.sheetId]) {
           upgrade(state);
           const dist = moveFeet(m, t.x, t.y, p.x ?? t.x, p.y ?? t.y);
@@ -956,6 +1005,42 @@
     return m ? m[1] : null;
   }
 
+  // ---------- maps per player, walls and vision ----------
+  function mapFor(state, pid) { const id = state.playerMaps && state.playerMaps[pid]; return id && state.maps[id] ? id : state.activeMapId; }
+  function blockingWalls(m) { return (m.walls || []).filter(w => !(w.door && w.open)); }
+  function segHit(ax, ay, bx, by, cx, cy, dx, dy) { // do segments AB and CD cross?
+    const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx); if (!d) return false;
+    const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+    return t > 0.0001 && t < 0.9999 && u >= 0 && u <= 1;
+  }
+  function crossesWall(m, x1, y1, x2, y2) { for (const w of blockingWalls(m)) if (segHit(x1, y1, x2, y2, w.x1, w.y1, w.x2, w.y2)) return true; return false; }
+  // the area visible from a point: a polygon [x, y, x, y, ...] cast against the walls and the map's edges, up to maxR away
+  function visibilityPolygon(m, ox, oy, maxR) {
+    const segs = blockingWalls(m).map(w => [w.x1, w.y1, w.x2, w.y2]);
+    const R = Math.max(1, maxR || Math.hypot(m.w, m.h) * 2);
+    const L = Math.min(0, ox - R), T = Math.min(0, oy - R), Rr = Math.max(m.w, ox + R), B = Math.max(m.h, oy + R);
+    segs.push([L, T, Rr, T], [Rr, T, Rr, B], [Rr, B, L, B], [L, B, L, T]);
+    const angles = [];
+    for (const [a, b, c, d] of segs) for (const [px, py] of [[a, b], [c, d]]) { const an = Math.atan2(py - oy, px - ox); angles.push(an - 0.00015, an, an + 0.00015); }
+    for (let i = 0; i < 48; i++) angles.push(-Math.PI + i * Math.PI / 24);
+    angles.sort((p, q) => p - q);
+    const out = [];
+    for (const an of angles) {
+      const dx = Math.cos(an), dy = Math.sin(an); let best = R;
+      for (const [a, b, c, d] of segs) {
+        const sx = c - a, sy = d - b; const den = dx * sy - dy * sx; if (Math.abs(den) < 1e-12) continue;
+        const t = ((a - ox) * sy - (b - oy) * sx) / den, u = ((a - ox) * dy - (b - oy) * dx) / den;
+        if (t > 0 && u >= 0 && u <= 1 && t < best) best = t;
+      }
+      out.push(ox + dx * best, oy + dy * best);
+    }
+    return out;
+  }
+  // darkvision (or blindsight / truesight) range in feet: the token's own setting, else from the sheet's senses
+  function darkvisionOf(t, sh) {
+    if (t && t.vision && t.vision.dark !== null && t.vision.dark !== undefined) return t.vision.dark;
+    const m = String((sh && sh.senses) || '').match(/(?:darkvision|blindsight|truesight)\s*(\d+)/i); return m ? Number(m[1]) : 0;
+  }
   // a character saved from this app, or a plain JSON sheet
   function importSheet(obj) {
     if (!obj || typeof obj !== 'object') throw new Error('No character data found');
@@ -969,5 +1054,6 @@
     mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
     blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
+    mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };
 })(typeof window !== 'undefined' ? window : globalThis);

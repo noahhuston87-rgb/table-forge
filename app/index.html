@@ -731,6 +731,14 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .sk5.ed input.n{ flex:1;min-width:0;padding:2px 4px } .sk5.ed select.s{ width:64px;padding:1px 2px;font-size:.75rem }
 .modal:not(.editing) .sheet input::placeholder,.modal:not(.editing) .sheet textarea::placeholder{ color:transparent }
 
+/* fog of war */
+#toolopts{ position:absolute;top:10px;left:10px;z-index:20;background:var(--panel,var(--bg));padding:10px;display:flex;flex-direction:column;gap:6px;max-width:270px;font-size:.85rem;box-shadow:0 6px 20px rgba(0,0,0,.4) }
+#toolopts .seg{ display:flex;gap:3px;flex-wrap:wrap }
+.fogmodes{ display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px }
+.fogmode{ display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;text-transform:none;letter-spacing:0;padding:8px;white-space:normal }
+.fogmode small{ color:var(--dim);font-size:.72rem;line-height:1.3 } .fogmode.on{ border:2px solid var(--p);background:color-mix(in srgb,var(--p) 15%,transparent);box-shadow:0 0 10px var(--glow) }
+@media (max-width:760px){ .fogmodes{ grid-template-columns:1fr } }
+
 </style>
 </head>
 <body>
@@ -811,6 +819,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     <button data-tool="ruler" title="Measure distance">📏</button>
     <button data-tool="ping" title="Ping a spot (or Alt+click)">◎</button>
     <button data-tool="target" title="Target: click a token to aim at it">🎯</button>
+    <button data-tool="fog" class="gmtool hidden" title="Paint fog of war (DM)">🌫</button>
+    <button data-tool="walls" class="gmtool hidden" title="Walls and doors for vision (DM)">🧱</button>
     <div style="height:8px"></div>
     <button id="centerBtn" title="Fit map to screen">⤢</button>
   </div>
@@ -1081,6 +1091,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     if (!state.journal.folders) state.journal.folders = {};
     if (!state.journal.entries) state.journal.entries = {};
     if (!state.homebrew) state.homebrew = {};
+    if (!state.playerMaps) state.playerMaps = {};
+    for (const id in state.maps) { const m = state.maps[id]; if (!m.fog) m.fog = blankFog(); if (!m.walls) m.walls = []; }
     if (!state.settings) state.settings = { coreBooks: true };
     if (!state.audio) state.audio = { tracks: {}, music: { playing: false, track: null, startedAt: 0, offset: 0, loop: true, volume: 0.6 } };
     if (!state.audio.tracks) state.audio.tracks = {};
@@ -1088,9 +1100,11 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     return state;
   }
   function newMap(name, img, w, h) {
-    return { id: uid(), name: str(name || 'Map', 80), img: img || '', w: w || 2000, h: h || 1400, grid: { size: 70, show: true, ox: 0, oy: 0, color: '', alpha: 0.25, ft: 5 }, tokens: {}, bg: '#1b1610' };
+    return { id: uid(), name: str(name || 'Map', 80), img: img || '', w: w || 2000, h: h || 1400, grid: { size: 70, show: true, ox: 0, oy: 0, color: '', alpha: 0.25, ft: 5 }, tokens: {}, bg: '#1b1610', fog: blankFog(), walls: [] };
   }
 
+  // fog of war: mode 'off' | 'manual' (the DM paints darkness and reveals it) | 'vision' (walls, light and darkvision)
+  function blankFog() { return { mode: 'off', startDark: true, shapes: [], light: 'dark', shared: false, explored: true, doors: true }; }
   const MAX_CHAT = 400;
   // apply a committed op (host and clients run the same thing)
   function apply(state, op) {
@@ -1098,10 +1112,17 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
       case 'chat': state.chat.push(op.msg); if (state.chat.length > MAX_CHAT) state.chat.splice(0, state.chat.length - MAX_CHAT); break;
       case 'player.upsert': state.players[op.player.id] = Object.assign(state.players[op.player.id] || {}, op.player); break;
       case 'meta': if (op.name) state.name = op.name; if (op.theme !== undefined) state.theme = op.theme; if (op.edition) state.edition = op.edition; if (op.settings) state.settings = Object.assign({}, state.settings, op.settings); break;
-      case 'map.add': state.maps[op.map.id] = op.map; if (!state.activeMapId) state.activeMapId = op.map.id; break;
+      case 'map.add': if (!op.map.fog) op.map.fog = blankFog(); if (!op.map.walls) op.map.walls = []; state.maps[op.map.id] = op.map; if (!state.activeMapId) state.activeMapId = op.map.id; break;
       case 'map.update': if (state.maps[op.id]) { const m = state.maps[op.id]; const k0 = op.patch.scaleTokens; if (k0) { for (const t of Object.values(m.tokens)) { t.x = Math.round(t.x * k0); t.y = Math.round(t.y * k0); } m.grid = Object.assign({}, m.grid, { ox: Math.round((m.grid.ox || 0) * k0), oy: Math.round((m.grid.oy || 0) * k0) }); } if (op.patch.grid) m.grid = Object.assign({}, m.grid, op.patch.grid); for (const k of ['name', 'bg', 'img', 'w', 'h']) if (op.patch[k] !== undefined) m[k] = op.patch[k]; } break;
-      case 'map.delete': delete state.maps[op.id]; if (state.activeMapId === op.id) state.activeMapId = Object.keys(state.maps)[0] || null; break;
-      case 'map.activate': if (state.maps[op.id]) state.activeMapId = op.id; break;
+      case 'map.delete': delete state.maps[op.id]; if (state.activeMapId === op.id) state.activeMapId = Object.keys(state.maps)[0] || null; if (state.playerMaps) for (const pid in state.playerMaps) if (state.playerMaps[pid] === op.id) delete state.playerMaps[pid]; break;
+      case 'map.activate': if (state.maps[op.id]) { state.activeMapId = op.id; if (op.everyone) state.playerMaps = {}; } break;
+      case 'player.map': upgrade(state); if (op.mapId && state.maps[op.mapId]) state.playerMaps[op.pid] = op.mapId; else delete state.playerMaps[op.pid]; break;
+      case 'fog.set': { const m = state.maps[op.mapId]; if (m) { upgrade(state); Object.assign(m.fog, op.patch); } break; }
+      case 'fog.shape': { const m = state.maps[op.mapId]; if (m) { upgrade(state); m.fog.shapes.push(op.shape); if (m.fog.shapes.length > 3000) m.fog.shapes.splice(0, m.fog.shapes.length - 3000); } break; }
+      case 'fog.undo': { const m = state.maps[op.mapId]; if (m && m.fog) m.fog.shapes.pop(); break; }
+      case 'wall.add': { const m = state.maps[op.mapId]; if (m) { upgrade(state); m.walls.push(...op.walls); } break; }
+      case 'wall.update': { const m = state.maps[op.mapId]; const w = m && m.walls && m.walls.find(x => x.id === op.id); if (w) Object.assign(w, op.patch); break; }
+      case 'wall.delete': { const m = state.maps[op.mapId]; if (m && m.walls) { const del = new Set(op.ids); m.walls = m.walls.filter(w => !del.has(w.id)); } break; }
       case 'token.add': if (state.maps[op.mapId]) state.maps[op.mapId].tokens[op.token.id] = op.token; break;
       case 'token.update': { const m = state.maps[op.mapId]; if (m && m.tokens[op.id]) Object.assign(m.tokens[op.id], op.patch); break; }
       case 'token.delete': { const m = state.maps[op.mapId]; if (m) delete m.tokens[op.id]; break; }
@@ -1132,7 +1153,9 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
   const COND_KEYS = CONDITIONS.map(c => c[0]);
   function cleanFaces(f) { return (Array.isArray(f) ? f : []).filter(x => x && isImg(x.img) && String(x.img).length <= 600000).slice(0, 8).map(x => ({ name: str(x.name || 'Face', 40), img: x.img })); }
   function cleanConds(c) { return [...new Set((Array.isArray(c) ? c : []).filter(k => COND_KEYS.includes(k)))]; }
-  function tokenLook(t) { return { rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
+  function cleanLight(l) { if (!l || typeof l !== 'object') return null; const b = clamp(l.bright, 0, 1000), d = clamp(l.dim, 0, 1000); return b || d ? { bright: b, dim: Math.max(b, d) } : null; }
+  function cleanVision(v) { if (!v || typeof v !== 'object') return null; return { dark: (v.dark === null || v.dark === undefined || v.dark === '') ? null : clamp(v.dark, 0, 1000), blind: !!v.blind }; }
+  function tokenLook(t) { return { light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
   function sanitizeToken(t, ownerId) {
     return Object.assign(tokenLook(t), {
       id: str(t.id || uid(), 20), x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000), size: clamp(t.size || 1, 0.25, 10),
@@ -1407,13 +1430,46 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         out.ops.push({ type: 'map.update', id: req.id, patch: p }); return out;
       }
       case 'map.delete': if (!isGM) return deny(); out.ops.push({ type: 'map.delete', id: str(req.id, 20) }); return out;
-      case 'map.activate': if (!isGM) return deny(); out.ops.push({ type: 'map.activate', id: str(req.id, 20) }); return out;
+      case 'map.activate': if (!isGM) return deny(); out.ops.push({ type: 'map.activate', id: str(req.id, 20), everyone: !!req.everyone }); return out;
+      case 'player.map': { // send one player to their own map (or back to the main map with mapId null)
+        if (!isGM) return deny('Only the DM can move players between maps'); if (!state.players[req.pid]) return deny('No such player');
+        if (req.mapId && !state.maps[req.mapId]) return deny('No such map');
+        out.ops.push({ type: 'player.map', pid: str(req.pid, 40), mapId: req.mapId ? str(req.mapId, 20) : null }); return out;
+      }
+      case 'fog.set': {
+        if (!isGM) return deny(); const m = state.maps[req.mapId]; if (!m) return deny('No such map'); const q = req.patch || {}; const p = {};
+        if (['off', 'manual', 'vision'].includes(q.mode)) p.mode = q.mode;
+        if (['day', 'dim', 'dark'].includes(q.light)) p.light = q.light;
+        for (const k of ['startDark', 'shared', 'explored', 'doors']) if (q[k] !== undefined) p[k] = !!q[k];
+        if (Array.isArray(q.shapes) && !q.shapes.length) p.shapes = [];
+        out.ops.push({ type: 'fog.set', mapId: m.id, patch: p }); return out;
+      }
+      case 'fog.shape': {
+        if (!isGM) return deny(); const m = state.maps[req.mapId]; if (!m) return deny(); const sh = req.shape || {};
+        if (!['rect', 'poly', 'circle'].includes(sh.k)) return deny('Bad shape');
+        const pts = (Array.isArray(sh.pts) ? sh.pts : []).slice(0, 4000).map(v => Math.round(clamp(v, -50000, 50000)));
+        if ((sh.k === 'rect' && pts.length !== 4) || (sh.k === 'circle' && pts.length !== 3) || (sh.k === 'poly' && pts.length < 6)) return deny('Bad shape');
+        out.ops.push({ type: 'fog.shape', mapId: m.id, shape: { k: sh.k, hide: !!sh.hide, pts } }); return out;
+      }
+      case 'fog.undo': if (!isGM) return deny(); out.ops.push({ type: 'fog.undo', mapId: str(req.mapId, 20) }); return out;
+      case 'wall.add': {
+        if (!isGM) return deny(); const m = state.maps[req.mapId]; if (!m) return deny();
+        const walls = (Array.isArray(req.walls) ? req.walls : []).slice(0, 300).map(w => ({ id: uid(8), x1: Math.round(clamp(w.x1, -50000, 50000)), y1: Math.round(clamp(w.y1, -50000, 50000)), x2: Math.round(clamp(w.x2, -50000, 50000)), y2: Math.round(clamp(w.y2, -50000, 50000)), door: !!w.door, open: false })).filter(w => w.x1 !== w.x2 || w.y1 !== w.y2);
+        if (!walls.length) return out; out.ops.push({ type: 'wall.add', mapId: m.id, walls }); return out;
+      }
+      case 'wall.update': { // open or close a door: the DM, or players when the DM allows it
+        const m = state.maps[req.mapId]; upgrade(state); const w = m && m.walls.find(x => x.id === req.id); if (!w) return deny();
+        if (!isGM && (!w.door || m.fog.doors === false)) return deny('Only the DM can do that');
+        const patch = { open: !!req.open }; if (isGM && req.door !== undefined) patch.door = !!req.door;
+        out.ops.push({ type: 'wall.update', mapId: m.id, id: w.id, patch }); return out;
+      }
+      case 'wall.delete': { if (!isGM) return deny(); const ids = (Array.isArray(req.ids) ? req.ids : []).slice(0, 5000).map(x => str(x, 12)); out.ops.push({ type: 'wall.delete', mapId: str(req.mapId, 20), ids }); return out; }
       case 'token.add': {
         const m = state.maps[req.mapId]; if (!m) return deny('No such map');
         const t = req.token || {};
         let ownerId = null;
         if (t.sheetId && state.sheets[t.sheetId]) ownerId = state.sheets[t.sheetId].ownerId || null;
-        if (!isGM) { if (!t.sheetId || !state.sheets[t.sheetId] || state.sheets[t.sheetId].ownerId !== sender.id) return deny('You can only place your own character'); if (req.mapId !== state.activeMapId) return deny(); }
+        if (!isGM) { if (!t.sheetId || !state.sheets[t.sheetId] || state.sheets[t.sheetId].ownerId !== sender.id) return deny('You can only place your own character'); if (req.mapId !== mapFor(state, sender.id)) return deny(); }
         const tok = sanitizeToken(Object.assign({}, t, { id: uid() }), ownerId);
         if (!isGM) tok.hidden = false;
         out.ops.push({ type: 'token.add', mapId: req.mapId, token: tok }); return out;
@@ -1433,8 +1489,11 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         if (q.faces !== undefined) p.faces = cleanFaces(q.faces);
         if (q.face !== undefined) p.face = clamp(q.face, 0, 8);
         if (q.conds !== undefined) p.conds = cleanConds(q.conds);
+        if (q.light !== undefined) p.light = cleanLight(q.light);
+        if (q.vision !== undefined) p.vision = cleanVision(q.vision);
         if (isGM) { if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
         const moving = (p.x !== undefined && p.x !== t.x) || (p.y !== undefined && p.y !== t.y);
+        if (moving && !isGM && m.fog && m.fog.mode === 'vision') { const half = t.size * m.grid.size / 2; if (crossesWall(m, t.x + half, t.y + half, (p.x ?? t.x) + half, (p.y ?? t.y) + half)) return deny('A wall is in the way'); }
         if (moving && combatOn(state) && t.sheetId && state.sheets[t.sheetId]) {
           upgrade(state);
           const dist = moveFeet(m, t.x, t.y, p.x ?? t.x, p.y ?? t.y);
@@ -1824,6 +1883,42 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     return m ? m[1] : null;
   }
 
+  // ---------- maps per player, walls and vision ----------
+  function mapFor(state, pid) { const id = state.playerMaps && state.playerMaps[pid]; return id && state.maps[id] ? id : state.activeMapId; }
+  function blockingWalls(m) { return (m.walls || []).filter(w => !(w.door && w.open)); }
+  function segHit(ax, ay, bx, by, cx, cy, dx, dy) { // do segments AB and CD cross?
+    const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx); if (!d) return false;
+    const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+    return t > 0.0001 && t < 0.9999 && u >= 0 && u <= 1;
+  }
+  function crossesWall(m, x1, y1, x2, y2) { for (const w of blockingWalls(m)) if (segHit(x1, y1, x2, y2, w.x1, w.y1, w.x2, w.y2)) return true; return false; }
+  // the area visible from a point: a polygon [x, y, x, y, ...] cast against the walls and the map's edges, up to maxR away
+  function visibilityPolygon(m, ox, oy, maxR) {
+    const segs = blockingWalls(m).map(w => [w.x1, w.y1, w.x2, w.y2]);
+    const R = Math.max(1, maxR || Math.hypot(m.w, m.h) * 2);
+    const L = Math.min(0, ox - R), T = Math.min(0, oy - R), Rr = Math.max(m.w, ox + R), B = Math.max(m.h, oy + R);
+    segs.push([L, T, Rr, T], [Rr, T, Rr, B], [Rr, B, L, B], [L, B, L, T]);
+    const angles = [];
+    for (const [a, b, c, d] of segs) for (const [px, py] of [[a, b], [c, d]]) { const an = Math.atan2(py - oy, px - ox); angles.push(an - 0.00015, an, an + 0.00015); }
+    for (let i = 0; i < 48; i++) angles.push(-Math.PI + i * Math.PI / 24);
+    angles.sort((p, q) => p - q);
+    const out = [];
+    for (const an of angles) {
+      const dx = Math.cos(an), dy = Math.sin(an); let best = R;
+      for (const [a, b, c, d] of segs) {
+        const sx = c - a, sy = d - b; const den = dx * sy - dy * sx; if (Math.abs(den) < 1e-12) continue;
+        const t = ((a - ox) * sy - (b - oy) * sx) / den, u = ((a - ox) * dy - (b - oy) * dx) / den;
+        if (t > 0 && u >= 0 && u <= 1 && t < best) best = t;
+      }
+      out.push(ox + dx * best, oy + dy * best);
+    }
+    return out;
+  }
+  // darkvision (or blindsight / truesight) range in feet: the token's own setting, else from the sheet's senses
+  function darkvisionOf(t, sh) {
+    if (t && t.vision && t.vision.dark !== null && t.vision.dark !== undefined) return t.vision.dark;
+    const m = String((sh && sh.senses) || '').match(/(?:darkvision|blindsight|truesight)\s*(\d+)/i); return m ? Number(m[1]) : 0;
+  }
   // a character saved from this app, or a plain JSON sheet
   function importSheet(obj) {
     if (!obj || typeof obj !== 'object') throw new Error('No character data found');
@@ -1837,6 +1932,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
     blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
+    mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1922,7 +2018,8 @@ window.peerReady = new Promise(function (resolve) {
   let joinCode = null;
   const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false };
   const isGM = () => role === 'host';
-  const activeMap = () => S && S.activeMapId ? S.maps[S.activeMapId] : null;
+  let gmView = null; // the map the DM is looking at (players don't move with it)
+  const activeMap = () => { if (!S) return null; const id = isGM() ? (gmView && S.maps[gmView] ? gmView : S.activeMapId) : N.mapFor(S, me.id); return id ? S.maps[id] || null : null; };
   const playerName = id => (S && S.players[id] && S.players[id].name) || 'Someone';
   const playerColor = id => (S && S.players[id] && S.players[id].color) || '#8aa0c2';
   const ED = () => (S && S.edition) || '2024';
@@ -2174,7 +2271,8 @@ window.peerReady = new Promise(function (resolve) {
     const wb = $('#webBtn'); wb.classList.toggle('hidden', role !== 'host'); wb.textContent = '🌐 Web: ' + (S.allowWeb ? 'ON' : 'off'); wb.classList.toggle('primary', !!S.allowWeb);
     $('#backupBtn').classList.toggle('hidden', !isGM());
     $('#announceBtn').classList.toggle('hidden', !canAnnounce());
-    $$('.gmonly').forEach(b => b.classList.toggle('hidden', !isGM()));
+    $$('.gmonly,.gmtool').forEach(b => b.classList.toggle('hidden', !isGM()));
+    if (!isGM() && (tool === 'fog' || tool === 'walls')) $('#tools button[data-tool=move]').click();
     renderPeople();
     renderChat(full);
     renderMacroBar();
@@ -2186,7 +2284,9 @@ window.peerReady = new Promise(function (resolve) {
   function onOps(ops) {
     let mapChanged = false;
     for (const op of ops) {
-      if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete') mapChanged = true;
+      if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete' || op.type === 'player.map') mapChanged = true;
+      if (op.type === 'player.map' && op.pid === me.id) toast('🗺 The DM moved you to ' + ((S.maps[N.mapFor(S, me.id)] || {}).name || 'another map'));
+      if (op.type === 'map.activate' && !isGM() && !(S.playerMaps || {})[me.id]) toast('🗺 Now showing: ' + ((S.maps[op.id] || {}).name || 'a new map'));
       if (op.type === 'sheet.upsert' && openSheet && openSheet.id === op.sheet.id) refreshOpenSheet(op.sheet);
       if (op.type === 'sheet.delete' && openSheet && openSheet.id === op.id) closeModal();
       if (op.type === 'music.set') applyMusic();
@@ -2194,7 +2294,7 @@ window.peerReady = new Promise(function (resolve) {
       if (op.type === 'journal.entry.upsert' && openEntryId === op.entry.id) refreshOpenEntry();
       if (op.type === 'chat' && op.msg.announce && op.msg.from !== me.id) showAnnouncement(op.msg);
     }
-    if (mapChanged) fitView(false);
+    if (mapChanged) { fitView(false); toolPanel(); }
     renderAll(ops.some(o => o.type === 'meta' && o.settings)); // who may announce changed: redraw the chat's forward buttons
   }
   function renderPeople() {
@@ -2331,7 +2431,7 @@ window.peerReady = new Promise(function (resolve) {
   function fitView(force) { const m = activeMap(); if (!m) return; if (force || !views[m.id]) views[m.id] = fitFor(m); draw(); }
   const toWorld = (sx, sy) => { const v = view(); return { x: (sx - v.x) / v.z, y: (sy - v.y) / v.z }; };
   function tokenPx(t, m) { return t.size * m.grid.size; }
-  function visibleTokens(m) { return Object.values(m.tokens).filter(t => !t.hidden || isGM()); }
+  function visibleTokens(m) { return Object.values(m.tokens).filter(t => (!t.hidden || isGM()) && tokenSeen(m, t)); }
   let touchSlop = 0; // extra screen pixels around tokens for fingers
   function hitToken(wx, wy) {
     const m = activeMap(); if (!m) return null; const list = visibleTokens(m);
@@ -2360,6 +2460,7 @@ window.peerReady = new Promise(function (resolve) {
       ctx.stroke(); ctx.restore();
     }
     ctx.strokeStyle = TH.p; ctx.globalAlpha = 0.5; ctx.lineWidth = 2 / v.z; ctx.strokeRect(0, 0, m.w, m.h); ctx.globalAlpha = 1;
+    N.upgrade(S); drawFog(m, v); if (isGM() && tool === 'walls' && m.fog.mode !== 'vision') drawWalls(m, v); drawFogDraft(m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'under');
     for (const t of visibleTokens(m)) drawToken(t, m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'over');
@@ -2485,6 +2586,7 @@ window.peerReady = new Promise(function (resolve) {
     closeCtx(); if (!S) return; const m = activeMap(); if (!m) return;
     try { cv.setPointerCapture(e.pointerId); } catch (er) { }
     const w = toWorld(e.offsetX, e.offsetY);
+    if (fogPointer('down', e, w)) return;
     if (e.pointerType === 'touch' && tool === 'move') {
       const lt = hitToken(w.x, w.y);
       if (lt) { const cx = e.clientX, cy = e.clientY, sx = e.offsetX, sy = e.offsetY; longPress = { sx, sy, timer: setTimeout(() => { longPress = null; drag = null; draw(); if (navigator.vibrate) navigator.vibrate(15); openCtx(lt, cx, cy); }, 550) }; }
@@ -2493,6 +2595,7 @@ window.peerReady = new Promise(function (resolve) {
     if (e.altKey || tool === 'ping') { request({ type: 'ping', x: w.x, y: w.y, mapId: m.id }); return; }
     if (tool === 'ruler') { ruler = { x1: w.x, y1: w.y, x2: w.x, y2: w.y, active: true }; draw(); return; }
     if (tool === 'target') { const tt = hitToken(w.x, w.y); setTarget(tt && (!myTokenOnMap() || tt.id !== myTokenOnMap().id) ? tt : null); return; }
+    if (tool === 'move' && m.fog && m.fog.mode === 'vision') { const dr = hitDoor(m, w.x, w.y); if (dr && (isGM() || (m.fog.doors !== false && pointSeen(m, (dr.x1 + dr.x2) / 2, (dr.y1 + dr.y2) / 2)))) { request({ type: 'wall.update', mapId: m.id, id: dr.id, open: !dr.open }); return; } }
     const t = hitToken(w.x, w.y);
     if (t) {
       selected = t.id;
@@ -2516,6 +2619,7 @@ window.peerReady = new Promise(function (resolve) {
     }
     if (pan) { const v = view(); const dx = e.offsetX - pan.sx, dy = e.offsetY - pan.sy; if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true; v.x += dx; v.y += dy; pan.sx = e.offsetX; pan.sy = e.offsetY; draw(); return; }
     const w = toWorld(e.offsetX, e.offsetY);
+    if (fogPointer('move', e, w)) return;
     if (drag) { drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; draw(); return; }
     if (ruler && ruler.active) { ruler.x2 = w.x; ruler.y2 = w.y; draw(); }
     const t = hitToken(w.x, w.y); cv.style.cursor = tool === 'ruler' || tool === 'target' ? 'crosshair' : tool === 'ping' ? 'cell' : t && canMoveToken(t) ? 'grab' : 'default';
@@ -2530,6 +2634,7 @@ window.peerReady = new Promise(function (resolve) {
   cv.addEventListener('pointerup', e => {
     cancelLongPress(); if (touchEnd(e)) return;
     const m = activeMap();
+    if (!pan && fogPointer('up', e, toWorld(e.offsetX, e.offsetY))) return;
     if (pan) { const wasRight = pan.button === 2 && !pan.moved; pan = null; if (wasRight && ctxDown) { const t = hitToken(ctxDown.w.x, ctxDown.w.y); if (t) openCtx(t, ctxDown.x, ctxDown.y); } ctxDown = null; return; }
     if (drag && m) {
       const t = m.tokens[drag.id]; let x = drag.x, y = drag.y;
@@ -2549,10 +2654,10 @@ window.peerReady = new Promise(function (resolve) {
     const k = Math.exp(-e.deltaY * 0.0015); const nz = Math.max(0.05, Math.min(8, v.z * k));
     v.x = e.offsetX - (e.offsetX - v.x) * (nz / v.z); v.y = e.offsetY - (e.offsetY - v.y) * (nz / v.z); v.z = nz; draw();
   }, { passive: false });
-  cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
+  cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); if (fogPointer('dbl', e, w)) return; const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
   function zoomBy(k) { const v = view(); const cx = W / 2, cy = H / 2; const nz = Math.max(0.05, Math.min(8, v.z * k)); v.x = cx - (cx - v.x) * (nz / v.z); v.y = cy - (cy - v.y) * (nz / v.z); v.z = nz; draw(); }
   $('#zoomIn').onclick = () => zoomBy(1.25); $('#zoomOut').onclick = () => zoomBy(0.8); $('#centerBtn').onclick = () => fitView(true);
-  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); });
+  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); closeModal(); closeCtx(); $$('.popover').forEach(p => p.remove()); return; }
     if (e.target.matches('input,textarea,select')) return;
@@ -2589,6 +2694,8 @@ window.peerReady = new Promise(function (resolve) {
       items.push([t.hidden ? 'Show to players' : 'Hide from players', () => upd({ hidden: !t.hidden })]);
       items.push(['Link to a character…', () => linkTokenDialog(t)]);
     }
+    if (canMoveToken(t)) items.push(['💡 Light & vision…' + (t.light ? ' (' + t.light.bright + '/' + t.light.dim + ' ft)' : ''), () => openLightDialog(t)]);
+    if (isGM() && t.ownerId && S.players[t.ownerId] && t.ownerId !== me.id) items.push(['🗺 Send ' + playerName(t.ownerId) + ' to another map…', () => { const mm = modal('Send ' + playerName(t.ownerId) + ' to…'); mm.append(...Object.values(S.maps).map(mp => el('button', { class: 'grow', style: 'display:block;width:100%;margin:4px 0', text: mp.name + (mp.id === S.activeMapId ? ' (main map)' : ''), onclick: () => { request({ type: 'player.map', pid: t.ownerId, mapId: mp.id === S.activeMapId ? null : mp.id }); closeModal(); toast(playerName(t.ownerId) + ' sent to ' + mp.name + '. Place their character there.'); } }))); }]);
     if (canMoveToken(t) || isGM()) items.push(['📦 Save token to my library', () => vaultSaveToken(t)]);
     if (t.sheetId && S.sheets[t.sheetId] && canEditSheet(S.sheets[t.sheetId])) items.push(['📦 Save character to my library', () => vaultSaveSheet(S.sheets[t.sheetId])]);
     if (canMoveToken(t)) items.push(['Delete token', () => request({ type: 'token.delete', mapId: m.id, id: t.id })]);
@@ -2636,12 +2743,13 @@ window.peerReady = new Promise(function (resolve) {
       el('label', { class: 'row', style: 'font-size:.78rem' }, el('span', { class: 'grow', text: 'Upload quality (longest side)' }),
         el('select', { onchange: e => LS.set('tf-map-quality', Number(e.target.value)) }, ...[[2048, '2048 px (fast)'], [4096, '4096 px (sharp)'], [8192, '8192 px (very sharp, big)'], [16000, 'Original (up to 16000 px)']].map(([v, l]) => el('option', { value: v, text: l, selected: q === v })))));
     const maps = Object.values(S.maps);
-    if (maps.length) box.append(el('div', { class: 'section-h', text: 'MAPS (THE HIGHLIGHTED ONE IS WHAT PLAYERS SEE)' }));
+    if (maps.length) box.append(el('div', { class: 'section-h', text: 'MAPS · ⭐ LIVE = THE MAIN MAP PLAYERS SEE' }));
     for (const m of maps) {
       const act = m.id === S.activeMapId;
       box.append(el('div', { class: 'item' + (act ? ' active' : '') },
-        el('div', { class: 'grow' }, el('div', { text: m.name, style: 'font-weight:700' }), el('div', { class: 'dim', style: 'font-size:13px', text: Object.keys(m.tokens).length + ' tokens' })),
-        act ? el('span', { class: 'badge b-ok', text: 'LIVE' }) : el('button', { class: 'small', text: 'Show to players', onclick: () => request({ type: 'map.activate', id: m.id }) }),
+        el('div', { class: 'grow' }, el('div', { text: m.name + (activeMap() && activeMap().id === m.id ? '  👁' : ''), style: 'font-weight:700' }), el('div', { class: 'dim', style: 'font-size:13px', text: Object.keys(m.tokens).length + ' tokens' + (m.fog && m.fog.mode !== 'off' ? ' · ' + (m.fog.mode === 'vision' ? '🔦 vision' : '🌫 fog') : '') + (Object.entries(S.playerMaps || {}).filter(([, id]) => id === m.id).length ? ' · ' + Object.entries(S.playerMaps).filter(([, id]) => id === m.id).map(([pid]) => playerName(pid)).join(', ') + ' here' : '') })),
+        activeMap() && activeMap().id === m.id ? null : el('button', { class: 'small ghost', text: 'View', title: 'Look at this map yourself (players don\'t move)', onclick: () => { gmView = m.id; fitView(false); renderMaps(); toolPanel(); } }),
+        act ? el('span', { class: 'badge b-ok', text: '⭐ LIVE' }) : el('button', { class: 'small', text: 'Show to players', title: 'Make this the main map for everyone who isn\'t on their own map', onclick: () => { gmView = m.id; request({ type: 'map.activate', id: m.id }); } }),
         el('button', { class: 'small ghost danger', text: '✕', title: 'Delete map', onclick: () => askConfirm('Delete map "' + m.name + '"?', 'Its tokens are deleted too.', 'Delete', () => request({ type: 'map.delete', id: m.id })) })));
     }
     const m = activeMap(); if (!m) return;
@@ -2649,7 +2757,8 @@ window.peerReady = new Promise(function (resolve) {
     const num = (label, val, min, max, fn) => el('label', { class: 'row' }, el('span', { class: 'grow', text: label }), el('input', { type: 'number', value: val, min, max, onchange: e => fn(Number(e.target.value)) }));
     const g = m.grid, cols = m.w / g.size, rows = m.h / g.size;
     const r1 = n => Math.round(n * 100) / 100;
-    box.append(el('div', { class: 'section-h', text: 'CURRENT MAP' }),
+    box.append(el('div', { class: 'section-h', text: 'PLAYERS & FOG' }), playersOnMapsBox(), fogSetupBox(m));
+    box.append(el('div', { class: 'section-h', text: 'THE MAP YOU ARE VIEWING' }),
       el('label', { class: 'row' }, el('span', { text: 'Name' }), el('input', { class: 'grow', value: m.name, onchange: e => up({ name: e.target.value }) })),
       el('div', { class: 'pagebox' },
         el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { text: 'Page size' }), el('span', { class: 'dim mono', style: 'font-size:.8rem', text: Math.round(m.w) + ' × ' + Math.round(m.h) + ' px' })),
@@ -4563,6 +4672,283 @@ window.peerReady = new Promise(function (resolve) {
     const draw = () => { list.textContent = ''; const t = q.value.trim().toLowerCase(); for (const it of all.filter(x => !t || x.name.toLowerCase().includes(t)).sort((a, b) => a.name.localeCompare(b.name))) list.append(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('b', { text: it.name }), el('div', { class: 'dim', style: 'font-size:12px', text: (it.kind === 'character' ? 'Character' : 'NPC / monster') + (it.folder ? ' · ' + it.folder : '') })),
       el('button', { class: 'small', text: '+ Add', onclick: () => { vaultUse(it, false); closeModal(); } }), activeMap() ? el('button', { class: 'small primary', text: 'Add & place', onclick: () => { closeModal(); vaultUse(it, true); } }) : null)); };
     q.oninput = draw; draw(); m.append(q, list);
+  }
+
+  // ================= FOG OF WAR & VISION =================
+  // Two kinds: 'manual' (the DM paints darkness and reveals it with rectangles, circles or a brush)
+  // and 'vision' (walls block sight, light sources and darkvision decide what each player's characters can see).
+  const FOG_MAX = 2048; // fog is drawn on an off-screen canvas this big at most
+  const fogC = { mask: null, key: '', vis: null, visKey: '', visData: null, dim: null, explored: {} };
+  const ftToPx = (m, ft) => ft / N.sqFt(m) * m.grid.size;
+  const fogScale = m => Math.min(1, FOG_MAX / Math.max(m.w, m.h));
+  function offscreen(m) { const k = fogScale(m); const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(m.w * k)); c.height = Math.max(1, Math.ceil(m.h * k)); const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); return [c, x, k]; }
+  function polyPath(x, pts) { x.beginPath(); x.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) x.lineTo(pts[i], pts[i + 1]); x.closePath(); }
+  // manual fog: black where it's hidden
+  function manualMask(m) {
+    const f = m.fog; const key = m.id + '|' + m.w + 'x' + m.h + '|' + f.startDark + '|' + f.shapes.length + '|' + JSON.stringify(f.shapes[f.shapes.length - 1] || 0);
+    if (fogC.key === key && fogC.mask) return fogC.mask;
+    const [c, x] = offscreen(m);
+    if (f.startDark) { x.fillStyle = '#000'; x.fillRect(0, 0, m.w, m.h); }
+    for (const sh of f.shapes) {
+      x.globalCompositeOperation = sh.hide ? 'source-over' : 'destination-out'; x.fillStyle = '#000';
+      if (sh.k === 'rect') x.fillRect(sh.pts[0], sh.pts[1], sh.pts[2], sh.pts[3]);
+      else if (sh.k === 'circle') { x.beginPath(); x.arc(sh.pts[0], sh.pts[1], Math.abs(sh.pts[2]), 0, Math.PI * 2); x.fill(); }
+      else { polyPath(x, sh.pts); x.fill(); }
+    }
+    x.globalCompositeOperation = 'source-over';
+    fogC.mask = c; fogC.key = key; fogC.maskData = null; return c;
+  }
+  // who this person sees through on this map
+  function viewers(m, asPlayers) {
+    const toks = Object.values(m.tokens);
+    if (asPlayers) return toks.filter(t => t.ownerId);
+    if (m.fog.shared) return toks.filter(t => t.ownerId);
+    return toks.filter(t => t.ownerId === me.id);
+  }
+  const centre = (m, t) => { const h = t.size * m.grid.size / 2; return [t.x + h, t.y + h]; };
+  // vision: white where the viewers can see now; 'dim' = seen, but only in dim light or by darkvision
+  function visionMasks(m, asPlayers, live) {
+    const f = m.fog; const vs = viewers(m, asPlayers); const lights = Object.values(m.tokens).filter(t => t.light);
+    const pos = t => { const d = live && drag && drag.id === t.id ? [snap(drag.x, m.grid.size, m.grid.ox), snap(drag.y, m.grid.size, m.grid.oy)] : [t.x, t.y]; return d; };
+    const key = [m.id, m.w, m.h, f.light, asPlayers, m.walls.length, m.walls.filter(w => w.door && w.open).map(w => w.id).join(','), m.walls.length ? m.walls[m.walls.length - 1].id : '',
+      vs.map(t => t.id + ':' + pos(t) + ':' + t.size + ':' + JSON.stringify(t.vision || 0) + ':' + darkFt(m, t)).join(';'), lights.map(t => t.id + ':' + pos(t) + ':' + t.light.bright + '/' + t.light.dim).join(';')].join('|');
+    if (fogC.visKey === key && fogC.vis) return fogC;
+    const [vis, vx] = offscreen(m), [lit, lx] = offscreen(m), [bri, bx] = offscreen(m);
+    const big = Math.hypot(m.w, m.h) * 1.5;
+    const losCache = new Map(); const los = (t) => { const [px, py] = pos(t); const h = t.size * m.grid.size / 2; const k = (px + h) + ',' + (py + h); if (!losCache.has(k)) losCache.set(k, N.visibilityPolygon(m, px + h, py + h, big)); return [px + h, py + h, losCache.get(k)]; };
+    // where there is light (and bright light)
+    if (f.light === 'day') { lx.fillStyle = '#fff'; lx.fillRect(0, 0, m.w, m.h); bx.fillStyle = '#fff'; bx.fillRect(0, 0, m.w, m.h); }
+    else if (f.light === 'dim') { lx.fillStyle = '#fff'; lx.fillRect(0, 0, m.w, m.h); }
+    for (const L of lights) {
+      const [cx, cy, poly] = los(L);
+      for (const [x, r] of [[lx, ftToPx(m, L.light.dim)], [bx, ftToPx(m, L.light.bright)]]) { if (r <= 0) continue; x.save(); polyPath(x, poly); x.clip(); x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); x.restore(); }
+    }
+    // darkvision counts as dim light around the one who has it
+    for (const t of vs) { const dv = darkFt(m, t); if (!dv) continue; const [cx, cy, poly] = los(t); lx.save(); polyPath(lx, poly); lx.clip(); lx.fillStyle = '#fff'; lx.beginPath(); lx.arc(cx, cy, ftToPx(m, dv), 0, Math.PI * 2); lx.fill(); lx.restore(); }
+    // what the viewers have line of sight to, limited to lit places
+    vx.fillStyle = '#fff'; for (const t of vs) { if (t.vision && t.vision.blind) continue; const [, , poly] = los(t); polyPath(vx, poly); vx.fill(); }
+    vx.globalCompositeOperation = 'destination-in'; vx.setTransform(1, 0, 0, 1, 0, 0); vx.drawImage(lit, 0, 0);
+    // remember explored places (on this computer)
+    const ek = (S && S.id) + ':' + m.id; let ex = fogC.explored[ek];
+    if (!ex) { [ex] = offscreen(m); fogC.explored[ek] = ex; const saved = LS.get('tf-explored-' + ek, ''); if (saved) { const im = new Image(); im.onload = () => { ex.getContext('2d').drawImage(im, 0, 0, ex.width, ex.height); draw(); }; im.src = saved; } }
+    if (!asPlayers) { ex.getContext('2d').drawImage(vis, 0, 0); clearTimeout(fogC.saveT); fogC.saveT = setTimeout(() => { try { const s = document.createElement('canvas'); const k = Math.min(1, 512 / Math.max(ex.width, ex.height)); s.width = ex.width * k; s.height = ex.height * k; s.getContext('2d').drawImage(ex, 0, 0, s.width, s.height); LS.set('tf-explored-' + ek, s.toDataURL('image/png')); } catch (e) { } }, 1500); }
+    fogC.vis = vis; fogC.bright = bri; fogC.visKey = key; fogC.visData = null; fogC.ex = ex; fogC.viewerCount = vs.length;
+    return fogC;
+  }
+  function darkFt(m, t) { const sh = t.sheetId && S.sheets[t.sheetId]; return N.darkvisionOf(t, sh); }
+  // is a world point visible to this player (used to hide tokens in the dark)
+  function pointSeen(m, x, y) {
+    const f = m.fog; if (!f || f.mode === 'off' || isGM()) return true;
+    const k = fogScale(m);
+    if (f.mode === 'manual') { const c = manualMask(m); if (!fogC.maskData) fogC.maskData = c.getContext('2d').getImageData(0, 0, c.width, c.height); const d = fogC.maskData, px = Math.floor(x * k), py = Math.floor(y * k); if (px < 0 || py < 0 || px >= d.width || py >= d.height) return false; return d.data[(py * d.width + px) * 4 + 3] < 128; }
+    const v = visionMasks(m, false, true); if (!v.visData) v.visData = v.vis.getContext('2d').getImageData(0, 0, v.vis.width, v.vis.height);
+    const d = v.visData, px = Math.floor(x * k), py = Math.floor(y * k); if (px < 0 || py < 0 || px >= d.width || py >= d.height) return false; return d.data[(py * d.width + px) * 4 + 3] > 100;
+  }
+  function tokenSeen(m, t) { if (isGM() || t.ownerId === me.id || !m.fog || m.fog.mode === 'off') return true; const [cx, cy] = centre(m, t); return pointSeen(m, cx, cy); }
+  let fogPreview = LS.get('tf-fog-preview', false); // the DM sees the fog the players see
+  function drawFog(m, v) {
+    const f = m.fog; if (!f || f.mode === 'off') return;
+    const gm = isGM(); const asPlayers = gm && fogPreview;
+    ctx.save();
+    if (f.mode === 'manual') {
+      const c = manualMask(m); ctx.globalAlpha = gm ? (fogPreview ? 0.92 : 0.5) : 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, 0, 0, m.w, m.h);
+    } else {
+      if (gm && !fogPreview) { drawWalls(m, v); ctx.restore(); return; }
+      const r = visionMasks(m, asPlayers, true);
+      const [o, ox] = offscreen(m); ox.setTransform(1, 0, 0, 1, 0, 0);
+      ox.fillStyle = '#000'; ox.fillRect(0, 0, o.width, o.height);
+      if (f.explored && r.ex) { ox.globalCompositeOperation = 'destination-out'; ox.globalAlpha = 0.5; ox.drawImage(r.ex, 0, 0); ox.globalAlpha = 1; }
+      ox.globalCompositeOperation = 'destination-out'; ox.drawImage(r.vis, 0, 0);
+      // dim places (not bright light) stay a little dark
+      if (f.light !== 'day') { const [dm, dx] = offscreen(m); dx.setTransform(1, 0, 0, 1, 0, 0); dx.drawImage(r.vis, 0, 0); dx.globalCompositeOperation = 'destination-out'; dx.drawImage(r.bright, 0, 0); dx.globalCompositeOperation = 'source-in'; dx.fillStyle = '#000'; dx.fillRect(0, 0, dm.width, dm.height); ox.globalCompositeOperation = 'source-over'; ox.globalAlpha = 0.35; ox.drawImage(dm, 0, 0); ox.globalAlpha = 1; }
+      ctx.globalAlpha = gm ? 0.85 : 1; ctx.drawImage(o, 0, 0, m.w, m.h);
+      if (!gm && !r.viewerCount) { ctx.restore(); hint('Your character isn\'t on this map, so you can\'t see anything yet.\nPlace your character from the Sheets tab.'); return; }
+      if (gm) drawWalls(m, v);
+    }
+    ctx.restore();
+  }
+  function drawWalls(m, v) {
+    if (!isGM() && !(tool === 'move')) return;
+    for (const w of m.walls) {
+      if (!isGM() && !w.door) continue; // players only see doors (so they can open them)
+      if (!isGM() && !pointSeen(m, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2)) continue;
+      ctx.save(); ctx.lineCap = 'round';
+      ctx.strokeStyle = w.door ? (w.open ? '#5fd068' : '#ffb000') : '#ff5a36'; ctx.lineWidth = (w.door ? 6 : 4) / v.z; if (w.door && w.open) ctx.setLineDash([6 / v.z, 6 / v.z]);
+      if (!isGM()) ctx.globalAlpha = 0.8; else if (tool !== 'walls') ctx.globalAlpha = 0.55;
+      ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+      if (w.door) { ctx.setLineDash([]); ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold ' + (14 / v.z) + 'px ' + mapFont(); ctx.fillText(w.open ? '🚪' : '🚪', (w.x1 + w.x2) / 2 - 7 / v.z, (w.y1 + w.y2) / 2 + 5 / v.z); }
+      ctx.restore();
+    }
+    if (isGM() && tool === 'walls' && wallDraft && wallDraft.pts.length) {
+      ctx.save(); ctx.strokeStyle = wallOpts.door ? '#ffb000' : '#ff5a36'; ctx.lineWidth = 4 / v.z; ctx.setLineDash([8 / v.z, 5 / v.z]); ctx.beginPath(); ctx.moveTo(wallDraft.pts[0], wallDraft.pts[1]);
+      for (let i = 2; i < wallDraft.pts.length; i += 2) ctx.lineTo(wallDraft.pts[i], wallDraft.pts[i + 1]); if (wallDraft.hover) ctx.lineTo(wallDraft.hover.x, wallDraft.hover.y); ctx.stroke(); ctx.restore();
+    }
+    // light ranges of the selected token (DM)
+    const sel = isGM() && selected && m.tokens[selected];
+    if (sel && sel.light) { const [cx, cy] = centre(m, sel); ctx.save(); ctx.setLineDash([6 / v.z, 6 / v.z]); ctx.lineWidth = 2 / v.z; ctx.strokeStyle = '#ffe066'; for (const r of [sel.light.bright, sel.light.dim]) { if (!r) continue; ctx.beginPath(); ctx.arc(cx, cy, ftToPx(m, r), 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); }
+  }
+  // doors: click a door to open or close it (the DM always; players when allowed and they can see it)
+  function hitDoor(m, wx, wy) {
+    const z = view().z; let best = null, bd = 14 / z;
+    for (const w of m.walls || []) { if (!w.door) continue; const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2; const d = Math.hypot(wx - mx, wy - my); if (d < bd) { bd = d; best = w; } }
+    return best;
+  }
+  function hitWall(m, wx, wy) {
+    const z = view().z; let best = null, bd = 10 / z;
+    for (const w of m.walls || []) { const dx = w.x2 - w.x1, dy = w.y2 - w.y1; const L = dx * dx + dy * dy || 1; const t = Math.max(0, Math.min(1, ((wx - w.x1) * dx + (wy - w.y1) * dy) / L)); const d = Math.hypot(wx - (w.x1 + t * dx), wy - (w.y1 + t * dy)); if (d < bd) { bd = d; best = w; } }
+    return best;
+  }
+  // ---- the DM's drawing tools ----
+  let fogOpts = Object.assign({ hide: false, shape: 'rect' }, LS.get('tf-fog-opts', {}));
+  let wallOpts = Object.assign({ door: false, erase: false, snap: true }, LS.get('tf-wall-opts', {}));
+  let fogDraft = null, wallDraft = null;
+  function toolPanel() {
+    let p = $('#toolopts'); if (p) p.remove();
+    if (!isGM() || (tool !== 'fog' && tool !== 'walls')) return;
+    const m = activeMap(); if (!m) return;
+    const save = () => { LS.set('tf-fog-opts', fogOpts); LS.set('tf-wall-opts', wallOpts); toolPanel(); draw(); };
+    const seg = (opts, cur, set) => el('div', { class: 'seg' }, ...opts.map(([v, l]) => el('button', { class: 'small' + (cur === v ? ' primary' : ' ghost'), text: l, onclick: () => { set(v); save(); } })));
+    if (tool === 'fog') {
+      if (m.fog.mode !== 'manual') { p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🌫 Fog' }), el('p', { class: 'dim', text: 'Painting fog is for the "Draw it" fog. This map uses ' + (m.fog.mode === 'vision' ? 'vision (walls and light)' : 'no fog') + '.' }), el('button', { class: 'small primary', text: 'Switch this map to "Draw it" fog', onclick: () => { request({ type: 'fog.set', mapId: m.id, patch: { mode: 'manual' } }); setTimeout(toolPanel, 100); } })); }
+      else p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🌫 Paint fog' }),
+        seg([[false, '☀ Reveal'], [true, '🌑 Darken']], fogOpts.hide, v => { fogOpts.hide = v; }),
+        seg([['rect', '▭ Box'], ['circle', '◯ Circle'], ['brush', '✎ Freehand']], fogOpts.shape, v => { fogOpts.shape = v; }),
+        el('div', { class: 'dim', style: 'font-size:.75rem', text: 'Drag on the map. Hold Shift to do the opposite.' }),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' },
+          el('button', { class: 'small', text: '↶ Undo', onclick: () => request({ type: 'fog.undo', mapId: m.id }) }),
+          el('button', { class: 'small', text: '🌑 Cover all', onclick: () => request({ type: 'fog.set', mapId: m.id, patch: { startDark: true, shapes: [] } }) }),
+          el('button', { class: 'small', text: '☀ Clear all', onclick: () => request({ type: 'fog.set', mapId: m.id, patch: { startDark: false, shapes: [] } }) })),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: fogPreview, onchange: e => { fogPreview = e.target.checked; LS.set('tf-fog-preview', fogPreview); draw(); } }), 'See it like the players'));
+    } else {
+      p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🧱 Walls & doors' }),
+        seg([[false, '🧱 Wall'], [true, '🚪 Door']], wallOpts.erase ? null : wallOpts.door, v => { wallOpts.door = v; wallOpts.erase = false; }),
+        el('button', { class: 'small' + (wallOpts.erase ? ' primary' : ' ghost'), text: '🧽 Erase walls', onclick: () => { wallOpts.erase = !wallOpts.erase; save(); } }),
+        el('div', { class: 'dim', style: 'font-size:.75rem;line-height:1.4', text: wallOpts.erase ? 'Click a wall or door to remove it.' : 'Click to start, click again for each corner. Double-click, Enter or right-click to finish. Esc cancels.' }),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: wallOpts.snap, onchange: e => { wallOpts.snap = e.target.checked; save(); } }), 'Snap to grid corners'),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: fogPreview, onchange: e => { fogPreview = e.target.checked; LS.set('tf-fog-preview', fogPreview); draw(); } }), 'See it like the players'),
+        m.fog.mode !== 'vision' ? el('button', { class: 'small pink', text: 'Turn on vision for this map', onclick: () => { request({ type: 'fog.set', mapId: m.id, patch: { mode: 'vision' } }); setTimeout(toolPanel, 100); } }) : null,
+        el('button', { class: 'small ghost danger', text: 'Remove all walls', onclick: () => askConfirm('Remove every wall and door on this map?', '', 'Remove', () => request({ type: 'wall.delete', mapId: m.id, ids: m.walls.map(w => w.id) })) }));
+    }
+    p.append(el('button', { class: 'small ghost', text: '📖 How it works', onclick: () => openFogTutorial() }));
+    $('#stage').appendChild(p);
+  }
+  const snapCorner = (m, w) => { if (!wallOpts.snap) return w; const g = m.grid.size, hs = g / 2; return { x: Math.round((w.x - m.grid.ox) / hs) * hs + m.grid.ox, y: Math.round((w.y - m.grid.oy) / hs) * hs + m.grid.oy }; };
+  // pointer events for the fog and wall tools (called from the map's handlers); true = handled
+  function fogPointer(kind, e, w) {
+    const m = activeMap(); if (!m || !isGM()) return false;
+    if (tool === 'fog' && m.fog.mode === 'manual') {
+      if (kind === 'down' && e.button === 0) { fogDraft = { x: w.x, y: w.y, pts: [w.x, w.y], hide: e.shiftKey ? !fogOpts.hide : fogOpts.hide }; return true; }
+      if (kind === 'move' && fogDraft) { fogDraft.cx = w.x; fogDraft.cy = w.y; if (fogOpts.shape === 'brush') fogDraft.pts.push(w.x, w.y); draw(); return true; }
+      if (kind === 'up' && fogDraft) {
+        const d = fogDraft; fogDraft = null; const x2 = d.cx ?? d.x, y2 = d.cy ?? d.y; let shape;
+        if (fogOpts.shape === 'rect') { const x = Math.min(d.x, x2), y = Math.min(d.y, y2), ww = Math.abs(x2 - d.x), hh = Math.abs(y2 - d.y); if (ww < 4 || hh < 4) { draw(); return true; } shape = { k: 'rect', pts: [x, y, ww, hh] }; }
+        else if (fogOpts.shape === 'circle') { const r = Math.hypot(x2 - d.x, y2 - d.y); if (r < 4) { draw(); return true; } shape = { k: 'circle', pts: [d.x, d.y, r] }; }
+        else { if (d.pts.length < 6) { draw(); return true; } const pts = []; for (let i = 0; i < d.pts.length; i += 2) if (!pts.length || Math.hypot(d.pts[i] - pts[pts.length - 2], d.pts[i + 1] - pts[pts.length - 1]) > 4 / view().z) pts.push(d.pts[i], d.pts[i + 1]); if (pts.length < 6) { draw(); return true; } shape = { k: 'poly', pts }; }
+        shape.hide = d.hide; request({ type: 'fog.shape', mapId: m.id, shape }); draw(); return true;
+      }
+      return false;
+    }
+    if (tool === 'walls') {
+      if (kind === 'down' && e.button === 0) {
+        if (wallOpts.erase) { const hw = hitWall(m, w.x, w.y); if (hw) request({ type: 'wall.delete', mapId: m.id, ids: [hw.id] }); return true; }
+        const c = snapCorner(m, w); if (!wallDraft) wallDraft = { pts: [c.x, c.y] }; else { const n = wallDraft.pts.length; if (c.x !== wallDraft.pts[n - 2] || c.y !== wallDraft.pts[n - 1]) wallDraft.pts.push(c.x, c.y); }
+        draw(); return true;
+      }
+      if (kind === 'down' && e.button === 2 && wallDraft) { finishWalls(); return true; }
+      if (kind === 'move' && wallDraft) { wallDraft.hover = snapCorner(m, w); draw(); return false; }
+      if (kind === 'dbl' && wallDraft) { finishWalls(); return true; }
+      return kind === 'up';
+    }
+    return false;
+  }
+  function finishWalls() {
+    const m = activeMap(); const d = wallDraft; wallDraft = null; if (!m || !d || d.pts.length < 4) { draw(); return; }
+    const walls = []; for (let i = 2; i < d.pts.length; i += 2) walls.push({ x1: d.pts[i - 2], y1: d.pts[i - 1], x2: d.pts[i], y2: d.pts[i + 1], door: wallOpts.door });
+    request({ type: 'wall.add', mapId: m.id, walls }); draw();
+  }
+  function drawFogDraft(m, v) {
+    if (!fogDraft || tool !== 'fog') return; const d = fogDraft; const x2 = d.cx ?? d.x, y2 = d.cy ?? d.y;
+    ctx.save(); ctx.fillStyle = d.hide ? 'rgba(0,0,0,.5)' : 'rgba(255,255,200,.25)'; ctx.strokeStyle = d.hide ? '#000' : '#ffe066'; ctx.lineWidth = 2 / v.z; ctx.setLineDash([6 / v.z, 4 / v.z]);
+    if (fogOpts.shape === 'rect') { ctx.fillRect(Math.min(d.x, x2), Math.min(d.y, y2), Math.abs(x2 - d.x), Math.abs(y2 - d.y)); ctx.strokeRect(Math.min(d.x, x2), Math.min(d.y, y2), Math.abs(x2 - d.x), Math.abs(y2 - d.y)); }
+    else if (fogOpts.shape === 'circle') { ctx.beginPath(); ctx.arc(d.x, d.y, Math.hypot(x2 - d.x, y2 - d.y), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (d.pts.length >= 4) { polyPath(ctx, d.pts); ctx.fill(); ctx.stroke(); }
+    ctx.restore();
+  }
+  document.addEventListener('keydown', e => { if (tool === 'walls' && wallDraft) { if (e.key === 'Enter') finishWalls(); if (e.key === 'Escape') { wallDraft = null; draw(); } } });
+
+  // ---- light and vision on a token ----
+  const LIGHTS = [['None', 0, 0], ['Candle', 5, 10], ['Torch', 20, 40], ['Lamp', 15, 45], ['Hooded lantern', 30, 60], ['Bullseye lantern (cone as circle)', 60, 120], ['Light cantrip', 20, 40], ['Daylight spell', 60, 120], ['Campfire', 20, 40], ['Glowing (dim only)', 0, 5]];
+  function openLightDialog(t) {
+    const m = activeMap(); const sh = t.sheetId && S.sheets[t.sheetId];
+    const md = modal('💡 Light & vision: ' + (t.name || (sh && sh.name) || 'token'));
+    const br = el('input', { type: 'number', min: 0, max: 1000, value: (t.light && t.light.bright) || 0, style: 'width:80px' }), dm = el('input', { type: 'number', min: 0, max: 1000, value: (t.light && t.light.dim) || 0, style: 'width:80px' });
+    const auto = N.darkvisionOf({}, sh);
+    const dv = el('input', { type: 'number', min: 0, max: 1000, placeholder: 'from sheet: ' + auto, value: t.vision && t.vision.dark !== null && t.vision.dark !== undefined ? t.vision.dark : '', style: 'width:120px' });
+    const blind = el('input', { type: 'checkbox', checked: !!(t.vision && t.vision.blind) });
+    md.append(el('div', { class: 'section-h', text: 'Light it gives off' }),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...LIGHTS.map(([n, b, d]) => el('button', { class: 'small ghost', text: n + (b || d ? ' ' + b + '/' + d : ''), onclick: () => { br.value = b; dm.value = d; } }))),
+      el('div', { class: 'row' }, el('label', { text: 'Bright light (ft)' }), br, el('label', { text: 'then dim light up to (ft)' }), dm),
+      el('div', { class: 'section-h', text: 'How it sees' }),
+      el('div', { class: 'row' }, el('label', { text: 'Darkvision (ft)' }), dv, el('span', { class: 'dim', style: 'font-size:.8rem', text: 'Leave empty to use the sheet\'s senses (' + (auto ? auto + ' ft' : 'none') + ')' })),
+      el('label', { class: 'row' }, blind, 'Blinded (sees nothing)'),
+      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Light only matters on maps using vision fog. A torch gives bright light for 20 ft and dim light for 20 ft more. Darkvision lets a creature see in the dark as if it were dim light.' }),
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
+        el('button', { class: 'primary', text: 'Save', onclick: () => { request({ type: 'token.update', mapId: m.id, id: t.id, patch: { light: { bright: Number(br.value) || 0, dim: Number(dm.value) || 0 }, vision: { dark: dv.value === '' ? null : Number(dv.value), blind: blind.checked } } }); closeModal(); } })));
+  }
+  function addLightSource() {
+    const m = activeMap(); if (!m) return;
+    placeToken({ name: 'Light', color: '#ffe066', size: 0.5, hidden: true, light: { bright: 20, dim: 40 } });
+    toast('A hidden light was placed in the middle of your view. Drag it where you want it; right-click it to change its brightness.');
+  }
+
+  // ---- easy setup: the Fog & vision section in the Maps tab ----
+  function fogSetupBox(m) {
+    const f = m.fog; const up = patch => request({ type: 'fog.set', mapId: m.id, patch });
+    const big = (mode, icon, title, sub) => el('button', { class: 'fogmode' + (f.mode === mode ? ' on' : ''), onclick: () => { up({ mode }); if (mode === 'manual' && !f.shapes.length) toast('The map is covered. Pick the 🌫 tool on the left and drag to reveal.'); if (mode === 'vision' && !m.walls.length) toast('Vision is on. Pick the 🧱 tool on the left to draw walls.'); } }, el('b', { text: icon + ' ' + title }), el('small', { text: sub }));
+    const box = el('div', { class: 'pagebox' },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { text: 'Fog of war' }), el('button', { class: 'small ghost', text: '📖 How it works', onclick: () => openFogTutorial() })),
+      el('div', { class: 'fogmodes' }, big('off', '☀', 'Off', 'Players see the whole map'), big('manual', '🌫', 'Draw it', 'You paint darkness and reveal places by hand'), big('vision', '🔦', 'Vision', 'Walls block sight; light and darkvision decide what each character sees')));
+    if (f.mode === 'manual') box.append(el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' },
+      el('button', { class: 'small primary', text: '🌫 Paint fog tool', onclick: () => pickTool('fog') }), el('button', { class: 'small', text: '🌑 Cover all', onclick: () => up({ startDark: true, shapes: [] }) }),
+      el('button', { class: 'small', text: '☀ Clear all', onclick: () => up({ startDark: false, shapes: [] }) }), el('button', { class: 'small ghost', text: '↶ Undo', onclick: () => request({ type: 'fog.undo', mapId: m.id }) })));
+    if (f.mode === 'vision') box.append(
+      el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Light on this map' }), el('select', { onchange: e => up({ light: e.target.value }) }, ...[['day', '☀ Daylight (see as far as walls allow)'], ['dim', '🌥 Dim (dusk, moonlight)'], ['dark', '🌑 Dark (only light and darkvision)']].map(([v, l]) => el('option', { value: v, text: l, selected: f.light === v })))),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('button', { class: 'small primary', text: '🧱 Draw walls & doors', onclick: () => pickTool('walls') }), el('button', { class: 'small', text: '💡 Add a light', onclick: addLightSource }), el('span', { class: 'dim', style: 'font-size:.75rem', text: m.walls.length + ' walls' })),
+      el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: f.shared, onchange: e => up({ shared: e.target.checked }) }), 'Party vision: every player sees what any character sees'),
+      el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: f.explored, onchange: e => up({ explored: e.target.checked }) }), 'Keep places they\'ve seen (shown darker)'),
+      el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: f.doors, onchange: e => up({ doors: e.target.checked }) }), 'Players can open and close doors'));
+    if (f.mode !== 'off') box.append(el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: fogPreview, onchange: e => { fogPreview = e.target.checked; LS.set('tf-fog-preview', fogPreview); draw(); } }), 'Show me what the players see'));
+    return box;
+  }
+  function pickTool(t) { const b = $('#tools button[data-tool=' + t + ']'); if (b) b.click(); if (isPhone()) selectTab('map'); }
+  function openFogTutorial(page) {
+    const steps = [
+      ['Two kinds of fog', 'Open the Maps tab and find "Fog of war". Pick one for each map:\n\n🌫 Draw it: the map starts dark, and you reveal places by hand. Quick and simple, good for any map.\n\n🔦 Vision: you draw walls, and each player sees only what their character could really see: around corners, by torchlight, with darkvision. Best for dungeons.\n\nYou (the DM) always see the whole map. Tick "Show me what the players see" to check.'],
+      ['🌫 Draw it, in 3 steps', '1. In the Maps tab, click 🌫 Draw it. The whole map goes dark for players.\n2. Pick the 🌫 tool on the left toolbar.\n3. Drag on the map to reveal a box, circle or freehand shape. Switch to 🌑 Darken to hide places again, or hold Shift.\n\nUndo, Cover all and Clear all are in the little panel. Tokens in the fog are hidden from players.'],
+      ['🔦 Vision, step 1: walls', '1. In the Maps tab, click 🔦 Vision.\n2. Pick the 🧱 tool on the left.\n3. Click along the walls of your map: click to start, click at each corner, double-click (or press Enter) to finish. Walls snap to grid corners.\n4. For a door, switch the panel to 🚪 Door and draw it across the doorway. Anyone can click the middle of a door to open or close it (you can switch that off).\n\nPlayers can\'t walk through walls, and they can\'t see through them.'],
+      ['🔦 Vision, step 2: light', 'Choose the light for the map: ☀ Daylight, 🌥 Dim or 🌑 Dark.\n\nIn the dark, characters only see what is lit, or what is within their darkvision. Darkvision is read from the character sheet ("Darkvision 60 ft" in Senses) by itself.\n\nTo give a character a torch, right-click its token → 💡 Light & vision → Torch. For a brazier or a glowing crystal, click "💡 Add a light": it places an invisible light you can drag around.'],
+      ['🔦 Vision, step 3: play', 'Players place their characters and simply move them. Fog lifts around them as they walk, and places they have seen stay faintly visible.\n\nTick "Party vision" if everyone should share what any character sees.\n\nThat\'s it. Tip: if a player says they see nothing, check that their character token is on this map.']];
+    let i = page || 0;
+    const m = modal('📖 Fog of war: ' + steps[i][0]);
+    m.append(el('div', { style: 'white-space:pre-wrap;line-height:1.6;font-size:1.02rem', text: steps[i][1] }),
+      el('div', { class: 'row', style: 'margin-top:14px' }, el('span', { class: 'dim', text: (i + 1) + ' / ' + steps.length }), el('div', { class: 'grow' }),
+        i > 0 ? el('button', { class: 'ghost', text: '◀ Back', onclick: () => openFogTutorial(i - 1) }) : null,
+        i < steps.length - 1 ? el('button', { class: 'primary', text: 'Next ▶', onclick: () => openFogTutorial(i + 1) }) : el('button', { class: 'primary', text: 'Got it', onclick: closeModal })));
+  }
+
+  // ---- players on different maps ----
+  function playersOnMapsBox() {
+    const ps = Object.values(S.players).filter(p => p.id !== S.gmId);
+    const box = el('div', { class: 'pagebox' }, el('b', { text: 'Who is on which map' }),
+      el('div', { class: 'dim', style: 'font-size:.78rem', text: 'Split the party: each player can be on their own map. "Main map" follows the one marked LIVE.' }));
+    if (!ps.length) box.append(el('div', { class: 'dim', text: 'No players have joined yet.' }));
+    for (const p of ps) {
+      const cur = S.playerMaps && S.playerMaps[p.id] && S.maps[S.playerMaps[p.id]] ? S.playerMaps[p.id] : '';
+      box.append(el('div', { class: 'row' }, el('span', { class: 'grow', style: 'color:' + p.color, text: p.name }),
+        el('select', { onchange: e => request({ type: 'player.map', pid: p.id, mapId: e.target.value || null }) }, el('option', { value: '', text: '⭐ Main map (' + ((S.maps[S.activeMapId] || {}).name || 'none') + ')' }), ...Object.values(S.maps).map(mp => el('option', { value: mp.id, text: mp.name, selected: cur === mp.id })))));
+    }
+    if (ps.length && Object.keys(S.playerMaps || {}).length) box.append(el('button', { class: 'small', text: 'Bring everyone back to the main map', onclick: () => request({ type: 'map.activate', id: S.activeMapId, everyone: true }) }));
+    return box;
   }
 
   // ================= RIGHT-CLICK: only the game's own menus =================

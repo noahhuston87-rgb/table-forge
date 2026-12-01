@@ -1439,6 +1439,283 @@
     q.oninput = draw; draw(); m.append(q, list);
   }
 
+  // ================= FOG OF WAR & VISION =================
+  // Two kinds: 'manual' (the DM paints darkness and reveals it with rectangles, circles or a brush)
+  // and 'vision' (walls block sight, light sources and darkvision decide what each player's characters can see).
+  const FOG_MAX = 2048; // fog is drawn on an off-screen canvas this big at most
+  const fogC = { mask: null, key: '', vis: null, visKey: '', visData: null, dim: null, explored: {} };
+  const ftToPx = (m, ft) => ft / N.sqFt(m) * m.grid.size;
+  const fogScale = m => Math.min(1, FOG_MAX / Math.max(m.w, m.h));
+  function offscreen(m) { const k = fogScale(m); const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(m.w * k)); c.height = Math.max(1, Math.ceil(m.h * k)); const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); return [c, x, k]; }
+  function polyPath(x, pts) { x.beginPath(); x.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) x.lineTo(pts[i], pts[i + 1]); x.closePath(); }
+  // manual fog: black where it's hidden
+  function manualMask(m) {
+    const f = m.fog; const key = m.id + '|' + m.w + 'x' + m.h + '|' + f.startDark + '|' + f.shapes.length + '|' + JSON.stringify(f.shapes[f.shapes.length - 1] || 0);
+    if (fogC.key === key && fogC.mask) return fogC.mask;
+    const [c, x] = offscreen(m);
+    if (f.startDark) { x.fillStyle = '#000'; x.fillRect(0, 0, m.w, m.h); }
+    for (const sh of f.shapes) {
+      x.globalCompositeOperation = sh.hide ? 'source-over' : 'destination-out'; x.fillStyle = '#000';
+      if (sh.k === 'rect') x.fillRect(sh.pts[0], sh.pts[1], sh.pts[2], sh.pts[3]);
+      else if (sh.k === 'circle') { x.beginPath(); x.arc(sh.pts[0], sh.pts[1], Math.abs(sh.pts[2]), 0, Math.PI * 2); x.fill(); }
+      else { polyPath(x, sh.pts); x.fill(); }
+    }
+    x.globalCompositeOperation = 'source-over';
+    fogC.mask = c; fogC.key = key; fogC.maskData = null; return c;
+  }
+  // who this person sees through on this map
+  function viewers(m, asPlayers) {
+    const toks = Object.values(m.tokens);
+    if (asPlayers) return toks.filter(t => t.ownerId);
+    if (m.fog.shared) return toks.filter(t => t.ownerId);
+    return toks.filter(t => t.ownerId === me.id);
+  }
+  const centre = (m, t) => { const h = t.size * m.grid.size / 2; return [t.x + h, t.y + h]; };
+  // vision: white where the viewers can see now; 'dim' = seen, but only in dim light or by darkvision
+  function visionMasks(m, asPlayers, live) {
+    const f = m.fog; const vs = viewers(m, asPlayers); const lights = Object.values(m.tokens).filter(t => t.light);
+    const pos = t => { const d = live && drag && drag.id === t.id ? [snap(drag.x, m.grid.size, m.grid.ox), snap(drag.y, m.grid.size, m.grid.oy)] : [t.x, t.y]; return d; };
+    const key = [m.id, m.w, m.h, f.light, asPlayers, m.walls.length, m.walls.filter(w => w.door && w.open).map(w => w.id).join(','), m.walls.length ? m.walls[m.walls.length - 1].id : '',
+      vs.map(t => t.id + ':' + pos(t) + ':' + t.size + ':' + JSON.stringify(t.vision || 0) + ':' + darkFt(m, t)).join(';'), lights.map(t => t.id + ':' + pos(t) + ':' + t.light.bright + '/' + t.light.dim).join(';')].join('|');
+    if (fogC.visKey === key && fogC.vis) return fogC;
+    const [vis, vx] = offscreen(m), [lit, lx] = offscreen(m), [bri, bx] = offscreen(m);
+    const big = Math.hypot(m.w, m.h) * 1.5;
+    const losCache = new Map(); const los = (t) => { const [px, py] = pos(t); const h = t.size * m.grid.size / 2; const k = (px + h) + ',' + (py + h); if (!losCache.has(k)) losCache.set(k, N.visibilityPolygon(m, px + h, py + h, big)); return [px + h, py + h, losCache.get(k)]; };
+    // where there is light (and bright light)
+    if (f.light === 'day') { lx.fillStyle = '#fff'; lx.fillRect(0, 0, m.w, m.h); bx.fillStyle = '#fff'; bx.fillRect(0, 0, m.w, m.h); }
+    else if (f.light === 'dim') { lx.fillStyle = '#fff'; lx.fillRect(0, 0, m.w, m.h); }
+    for (const L of lights) {
+      const [cx, cy, poly] = los(L);
+      for (const [x, r] of [[lx, ftToPx(m, L.light.dim)], [bx, ftToPx(m, L.light.bright)]]) { if (r <= 0) continue; x.save(); polyPath(x, poly); x.clip(); x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); x.restore(); }
+    }
+    // darkvision counts as dim light around the one who has it
+    for (const t of vs) { const dv = darkFt(m, t); if (!dv) continue; const [cx, cy, poly] = los(t); lx.save(); polyPath(lx, poly); lx.clip(); lx.fillStyle = '#fff'; lx.beginPath(); lx.arc(cx, cy, ftToPx(m, dv), 0, Math.PI * 2); lx.fill(); lx.restore(); }
+    // what the viewers have line of sight to, limited to lit places
+    vx.fillStyle = '#fff'; for (const t of vs) { if (t.vision && t.vision.blind) continue; const [, , poly] = los(t); polyPath(vx, poly); vx.fill(); }
+    vx.globalCompositeOperation = 'destination-in'; vx.setTransform(1, 0, 0, 1, 0, 0); vx.drawImage(lit, 0, 0);
+    // remember explored places (on this computer)
+    const ek = (S && S.id) + ':' + m.id; let ex = fogC.explored[ek];
+    if (!ex) { [ex] = offscreen(m); fogC.explored[ek] = ex; const saved = LS.get('tf-explored-' + ek, ''); if (saved) { const im = new Image(); im.onload = () => { ex.getContext('2d').drawImage(im, 0, 0, ex.width, ex.height); draw(); }; im.src = saved; } }
+    if (!asPlayers) { ex.getContext('2d').drawImage(vis, 0, 0); clearTimeout(fogC.saveT); fogC.saveT = setTimeout(() => { try { const s = document.createElement('canvas'); const k = Math.min(1, 512 / Math.max(ex.width, ex.height)); s.width = ex.width * k; s.height = ex.height * k; s.getContext('2d').drawImage(ex, 0, 0, s.width, s.height); LS.set('tf-explored-' + ek, s.toDataURL('image/png')); } catch (e) { } }, 1500); }
+    fogC.vis = vis; fogC.bright = bri; fogC.visKey = key; fogC.visData = null; fogC.ex = ex; fogC.viewerCount = vs.length;
+    return fogC;
+  }
+  function darkFt(m, t) { const sh = t.sheetId && S.sheets[t.sheetId]; return N.darkvisionOf(t, sh); }
+  // is a world point visible to this player (used to hide tokens in the dark)
+  function pointSeen(m, x, y) {
+    const f = m.fog; if (!f || f.mode === 'off' || isGM()) return true;
+    const k = fogScale(m);
+    if (f.mode === 'manual') { const c = manualMask(m); if (!fogC.maskData) fogC.maskData = c.getContext('2d').getImageData(0, 0, c.width, c.height); const d = fogC.maskData, px = Math.floor(x * k), py = Math.floor(y * k); if (px < 0 || py < 0 || px >= d.width || py >= d.height) return false; return d.data[(py * d.width + px) * 4 + 3] < 128; }
+    const v = visionMasks(m, false, true); if (!v.visData) v.visData = v.vis.getContext('2d').getImageData(0, 0, v.vis.width, v.vis.height);
+    const d = v.visData, px = Math.floor(x * k), py = Math.floor(y * k); if (px < 0 || py < 0 || px >= d.width || py >= d.height) return false; return d.data[(py * d.width + px) * 4 + 3] > 100;
+  }
+  function tokenSeen(m, t) { if (isGM() || t.ownerId === me.id || !m.fog || m.fog.mode === 'off') return true; const [cx, cy] = centre(m, t); return pointSeen(m, cx, cy); }
+  let fogPreview = LS.get('tf-fog-preview', false); // the DM sees the fog the players see
+  function drawFog(m, v) {
+    const f = m.fog; if (!f || f.mode === 'off') return;
+    const gm = isGM(); const asPlayers = gm && fogPreview;
+    ctx.save();
+    if (f.mode === 'manual') {
+      const c = manualMask(m); ctx.globalAlpha = gm ? (fogPreview ? 0.92 : 0.5) : 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(c, 0, 0, m.w, m.h);
+    } else {
+      if (gm && !fogPreview) { drawWalls(m, v); ctx.restore(); return; }
+      const r = visionMasks(m, asPlayers, true);
+      const [o, ox] = offscreen(m); ox.setTransform(1, 0, 0, 1, 0, 0);
+      ox.fillStyle = '#000'; ox.fillRect(0, 0, o.width, o.height);
+      if (f.explored && r.ex) { ox.globalCompositeOperation = 'destination-out'; ox.globalAlpha = 0.5; ox.drawImage(r.ex, 0, 0); ox.globalAlpha = 1; }
+      ox.globalCompositeOperation = 'destination-out'; ox.drawImage(r.vis, 0, 0);
+      // dim places (not bright light) stay a little dark
+      if (f.light !== 'day') { const [dm, dx] = offscreen(m); dx.setTransform(1, 0, 0, 1, 0, 0); dx.drawImage(r.vis, 0, 0); dx.globalCompositeOperation = 'destination-out'; dx.drawImage(r.bright, 0, 0); dx.globalCompositeOperation = 'source-in'; dx.fillStyle = '#000'; dx.fillRect(0, 0, dm.width, dm.height); ox.globalCompositeOperation = 'source-over'; ox.globalAlpha = 0.35; ox.drawImage(dm, 0, 0); ox.globalAlpha = 1; }
+      ctx.globalAlpha = gm ? 0.85 : 1; ctx.drawImage(o, 0, 0, m.w, m.h);
+      if (!gm && !r.viewerCount) { ctx.restore(); hint('Your character isn\'t on this map, so you can\'t see anything yet.\nPlace your character from the Sheets tab.'); return; }
+      if (gm) drawWalls(m, v);
+    }
+    ctx.restore();
+  }
+  function drawWalls(m, v) {
+    if (!isGM() && !(tool === 'move')) return;
+    for (const w of m.walls) {
+      if (!isGM() && !w.door) continue; // players only see doors (so they can open them)
+      if (!isGM() && !pointSeen(m, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2)) continue;
+      ctx.save(); ctx.lineCap = 'round';
+      ctx.strokeStyle = w.door ? (w.open ? '#5fd068' : '#ffb000') : '#ff5a36'; ctx.lineWidth = (w.door ? 6 : 4) / v.z; if (w.door && w.open) ctx.setLineDash([6 / v.z, 6 / v.z]);
+      if (!isGM()) ctx.globalAlpha = 0.8; else if (tool !== 'walls') ctx.globalAlpha = 0.55;
+      ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+      if (w.door) { ctx.setLineDash([]); ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold ' + (14 / v.z) + 'px ' + mapFont(); ctx.fillText(w.open ? '🚪' : '🚪', (w.x1 + w.x2) / 2 - 7 / v.z, (w.y1 + w.y2) / 2 + 5 / v.z); }
+      ctx.restore();
+    }
+    if (isGM() && tool === 'walls' && wallDraft && wallDraft.pts.length) {
+      ctx.save(); ctx.strokeStyle = wallOpts.door ? '#ffb000' : '#ff5a36'; ctx.lineWidth = 4 / v.z; ctx.setLineDash([8 / v.z, 5 / v.z]); ctx.beginPath(); ctx.moveTo(wallDraft.pts[0], wallDraft.pts[1]);
+      for (let i = 2; i < wallDraft.pts.length; i += 2) ctx.lineTo(wallDraft.pts[i], wallDraft.pts[i + 1]); if (wallDraft.hover) ctx.lineTo(wallDraft.hover.x, wallDraft.hover.y); ctx.stroke(); ctx.restore();
+    }
+    // light ranges of the selected token (DM)
+    const sel = isGM() && selected && m.tokens[selected];
+    if (sel && sel.light) { const [cx, cy] = centre(m, sel); ctx.save(); ctx.setLineDash([6 / v.z, 6 / v.z]); ctx.lineWidth = 2 / v.z; ctx.strokeStyle = '#ffe066'; for (const r of [sel.light.bright, sel.light.dim]) { if (!r) continue; ctx.beginPath(); ctx.arc(cx, cy, ftToPx(m, r), 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); }
+  }
+  // doors: click a door to open or close it (the DM always; players when allowed and they can see it)
+  function hitDoor(m, wx, wy) {
+    const z = view().z; let best = null, bd = 14 / z;
+    for (const w of m.walls || []) { if (!w.door) continue; const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2; const d = Math.hypot(wx - mx, wy - my); if (d < bd) { bd = d; best = w; } }
+    return best;
+  }
+  function hitWall(m, wx, wy) {
+    const z = view().z; let best = null, bd = 10 / z;
+    for (const w of m.walls || []) { const dx = w.x2 - w.x1, dy = w.y2 - w.y1; const L = dx * dx + dy * dy || 1; const t = Math.max(0, Math.min(1, ((wx - w.x1) * dx + (wy - w.y1) * dy) / L)); const d = Math.hypot(wx - (w.x1 + t * dx), wy - (w.y1 + t * dy)); if (d < bd) { bd = d; best = w; } }
+    return best;
+  }
+  // ---- the DM's drawing tools ----
+  let fogOpts = Object.assign({ hide: false, shape: 'rect' }, LS.get('tf-fog-opts', {}));
+  let wallOpts = Object.assign({ door: false, erase: false, snap: true }, LS.get('tf-wall-opts', {}));
+  let fogDraft = null, wallDraft = null;
+  function toolPanel() {
+    let p = $('#toolopts'); if (p) p.remove();
+    if (!isGM() || (tool !== 'fog' && tool !== 'walls')) return;
+    const m = activeMap(); if (!m) return;
+    const save = () => { LS.set('tf-fog-opts', fogOpts); LS.set('tf-wall-opts', wallOpts); toolPanel(); draw(); };
+    const seg = (opts, cur, set) => el('div', { class: 'seg' }, ...opts.map(([v, l]) => el('button', { class: 'small' + (cur === v ? ' primary' : ' ghost'), text: l, onclick: () => { set(v); save(); } })));
+    if (tool === 'fog') {
+      if (m.fog.mode !== 'manual') { p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🌫 Fog' }), el('p', { class: 'dim', text: 'Painting fog is for the "Draw it" fog. This map uses ' + (m.fog.mode === 'vision' ? 'vision (walls and light)' : 'no fog') + '.' }), el('button', { class: 'small primary', text: 'Switch this map to "Draw it" fog', onclick: () => { request({ type: 'fog.set', mapId: m.id, patch: { mode: 'manual' } }); setTimeout(toolPanel, 100); } })); }
+      else p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🌫 Paint fog' }),
+        seg([[false, '☀ Reveal'], [true, '🌑 Darken']], fogOpts.hide, v => { fogOpts.hide = v; }),
+        seg([['rect', '▭ Box'], ['circle', '◯ Circle'], ['brush', '✎ Freehand']], fogOpts.shape, v => { fogOpts.shape = v; }),
+        el('div', { class: 'dim', style: 'font-size:.75rem', text: 'Drag on the map. Hold Shift to do the opposite.' }),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' },
+          el('button', { class: 'small', text: '↶ Undo', onclick: () => request({ type: 'fog.undo', mapId: m.id }) }),
+          el('button', { class: 'small', text: '🌑 Cover all', onclick: () => request({ type: 'fog.set', mapId: m.id, patch: { startDark: true, shapes: [] } }) }),
+          el('button', { class: 'small', text: '☀ Clear all', onclick: () => request({ type: 'fog.set', mapId: m.id, patch: { startDark: false, shapes: [] } }) })),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: fogPreview, onchange: e => { fogPreview = e.target.checked; LS.set('tf-fog-preview', fogPreview); draw(); } }), 'See it like the players'));
+    } else {
+      p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🧱 Walls & doors' }),
+        seg([[false, '🧱 Wall'], [true, '🚪 Door']], wallOpts.erase ? null : wallOpts.door, v => { wallOpts.door = v; wallOpts.erase = false; }),
+        el('button', { class: 'small' + (wallOpts.erase ? ' primary' : ' ghost'), text: '🧽 Erase walls', onclick: () => { wallOpts.erase = !wallOpts.erase; save(); } }),
+        el('div', { class: 'dim', style: 'font-size:.75rem;line-height:1.4', text: wallOpts.erase ? 'Click a wall or door to remove it.' : 'Click to start, click again for each corner. Double-click, Enter or right-click to finish. Esc cancels.' }),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: wallOpts.snap, onchange: e => { wallOpts.snap = e.target.checked; save(); } }), 'Snap to grid corners'),
+        el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: fogPreview, onchange: e => { fogPreview = e.target.checked; LS.set('tf-fog-preview', fogPreview); draw(); } }), 'See it like the players'),
+        m.fog.mode !== 'vision' ? el('button', { class: 'small pink', text: 'Turn on vision for this map', onclick: () => { request({ type: 'fog.set', mapId: m.id, patch: { mode: 'vision' } }); setTimeout(toolPanel, 100); } }) : null,
+        el('button', { class: 'small ghost danger', text: 'Remove all walls', onclick: () => askConfirm('Remove every wall and door on this map?', '', 'Remove', () => request({ type: 'wall.delete', mapId: m.id, ids: m.walls.map(w => w.id) })) }));
+    }
+    p.append(el('button', { class: 'small ghost', text: '📖 How it works', onclick: () => openFogTutorial() }));
+    $('#stage').appendChild(p);
+  }
+  const snapCorner = (m, w) => { if (!wallOpts.snap) return w; const g = m.grid.size, hs = g / 2; return { x: Math.round((w.x - m.grid.ox) / hs) * hs + m.grid.ox, y: Math.round((w.y - m.grid.oy) / hs) * hs + m.grid.oy }; };
+  // pointer events for the fog and wall tools (called from the map's handlers); true = handled
+  function fogPointer(kind, e, w) {
+    const m = activeMap(); if (!m || !isGM()) return false;
+    if (tool === 'fog' && m.fog.mode === 'manual') {
+      if (kind === 'down' && e.button === 0) { fogDraft = { x: w.x, y: w.y, pts: [w.x, w.y], hide: e.shiftKey ? !fogOpts.hide : fogOpts.hide }; return true; }
+      if (kind === 'move' && fogDraft) { fogDraft.cx = w.x; fogDraft.cy = w.y; if (fogOpts.shape === 'brush') fogDraft.pts.push(w.x, w.y); draw(); return true; }
+      if (kind === 'up' && fogDraft) {
+        const d = fogDraft; fogDraft = null; const x2 = d.cx ?? d.x, y2 = d.cy ?? d.y; let shape;
+        if (fogOpts.shape === 'rect') { const x = Math.min(d.x, x2), y = Math.min(d.y, y2), ww = Math.abs(x2 - d.x), hh = Math.abs(y2 - d.y); if (ww < 4 || hh < 4) { draw(); return true; } shape = { k: 'rect', pts: [x, y, ww, hh] }; }
+        else if (fogOpts.shape === 'circle') { const r = Math.hypot(x2 - d.x, y2 - d.y); if (r < 4) { draw(); return true; } shape = { k: 'circle', pts: [d.x, d.y, r] }; }
+        else { if (d.pts.length < 6) { draw(); return true; } const pts = []; for (let i = 0; i < d.pts.length; i += 2) if (!pts.length || Math.hypot(d.pts[i] - pts[pts.length - 2], d.pts[i + 1] - pts[pts.length - 1]) > 4 / view().z) pts.push(d.pts[i], d.pts[i + 1]); if (pts.length < 6) { draw(); return true; } shape = { k: 'poly', pts }; }
+        shape.hide = d.hide; request({ type: 'fog.shape', mapId: m.id, shape }); draw(); return true;
+      }
+      return false;
+    }
+    if (tool === 'walls') {
+      if (kind === 'down' && e.button === 0) {
+        if (wallOpts.erase) { const hw = hitWall(m, w.x, w.y); if (hw) request({ type: 'wall.delete', mapId: m.id, ids: [hw.id] }); return true; }
+        const c = snapCorner(m, w); if (!wallDraft) wallDraft = { pts: [c.x, c.y] }; else { const n = wallDraft.pts.length; if (c.x !== wallDraft.pts[n - 2] || c.y !== wallDraft.pts[n - 1]) wallDraft.pts.push(c.x, c.y); }
+        draw(); return true;
+      }
+      if (kind === 'down' && e.button === 2 && wallDraft) { finishWalls(); return true; }
+      if (kind === 'move' && wallDraft) { wallDraft.hover = snapCorner(m, w); draw(); return false; }
+      if (kind === 'dbl' && wallDraft) { finishWalls(); return true; }
+      return kind === 'up';
+    }
+    return false;
+  }
+  function finishWalls() {
+    const m = activeMap(); const d = wallDraft; wallDraft = null; if (!m || !d || d.pts.length < 4) { draw(); return; }
+    const walls = []; for (let i = 2; i < d.pts.length; i += 2) walls.push({ x1: d.pts[i - 2], y1: d.pts[i - 1], x2: d.pts[i], y2: d.pts[i + 1], door: wallOpts.door });
+    request({ type: 'wall.add', mapId: m.id, walls }); draw();
+  }
+  function drawFogDraft(m, v) {
+    if (!fogDraft || tool !== 'fog') return; const d = fogDraft; const x2 = d.cx ?? d.x, y2 = d.cy ?? d.y;
+    ctx.save(); ctx.fillStyle = d.hide ? 'rgba(0,0,0,.5)' : 'rgba(255,255,200,.25)'; ctx.strokeStyle = d.hide ? '#000' : '#ffe066'; ctx.lineWidth = 2 / v.z; ctx.setLineDash([6 / v.z, 4 / v.z]);
+    if (fogOpts.shape === 'rect') { ctx.fillRect(Math.min(d.x, x2), Math.min(d.y, y2), Math.abs(x2 - d.x), Math.abs(y2 - d.y)); ctx.strokeRect(Math.min(d.x, x2), Math.min(d.y, y2), Math.abs(x2 - d.x), Math.abs(y2 - d.y)); }
+    else if (fogOpts.shape === 'circle') { ctx.beginPath(); ctx.arc(d.x, d.y, Math.hypot(x2 - d.x, y2 - d.y), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (d.pts.length >= 4) { polyPath(ctx, d.pts); ctx.fill(); ctx.stroke(); }
+    ctx.restore();
+  }
+  document.addEventListener('keydown', e => { if (tool === 'walls' && wallDraft) { if (e.key === 'Enter') finishWalls(); if (e.key === 'Escape') { wallDraft = null; draw(); } } });
+
+  // ---- light and vision on a token ----
+  const LIGHTS = [['None', 0, 0], ['Candle', 5, 10], ['Torch', 20, 40], ['Lamp', 15, 45], ['Hooded lantern', 30, 60], ['Bullseye lantern (cone as circle)', 60, 120], ['Light cantrip', 20, 40], ['Daylight spell', 60, 120], ['Campfire', 20, 40], ['Glowing (dim only)', 0, 5]];
+  function openLightDialog(t) {
+    const m = activeMap(); const sh = t.sheetId && S.sheets[t.sheetId];
+    const md = modal('💡 Light & vision: ' + (t.name || (sh && sh.name) || 'token'));
+    const br = el('input', { type: 'number', min: 0, max: 1000, value: (t.light && t.light.bright) || 0, style: 'width:80px' }), dm = el('input', { type: 'number', min: 0, max: 1000, value: (t.light && t.light.dim) || 0, style: 'width:80px' });
+    const auto = N.darkvisionOf({}, sh);
+    const dv = el('input', { type: 'number', min: 0, max: 1000, placeholder: 'from sheet: ' + auto, value: t.vision && t.vision.dark !== null && t.vision.dark !== undefined ? t.vision.dark : '', style: 'width:120px' });
+    const blind = el('input', { type: 'checkbox', checked: !!(t.vision && t.vision.blind) });
+    md.append(el('div', { class: 'section-h', text: 'Light it gives off' }),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...LIGHTS.map(([n, b, d]) => el('button', { class: 'small ghost', text: n + (b || d ? ' ' + b + '/' + d : ''), onclick: () => { br.value = b; dm.value = d; } }))),
+      el('div', { class: 'row' }, el('label', { text: 'Bright light (ft)' }), br, el('label', { text: 'then dim light up to (ft)' }), dm),
+      el('div', { class: 'section-h', text: 'How it sees' }),
+      el('div', { class: 'row' }, el('label', { text: 'Darkvision (ft)' }), dv, el('span', { class: 'dim', style: 'font-size:.8rem', text: 'Leave empty to use the sheet\'s senses (' + (auto ? auto + ' ft' : 'none') + ')' })),
+      el('label', { class: 'row' }, blind, 'Blinded (sees nothing)'),
+      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Light only matters on maps using vision fog. A torch gives bright light for 20 ft and dim light for 20 ft more. Darkvision lets a creature see in the dark as if it were dim light.' }),
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
+        el('button', { class: 'primary', text: 'Save', onclick: () => { request({ type: 'token.update', mapId: m.id, id: t.id, patch: { light: { bright: Number(br.value) || 0, dim: Number(dm.value) || 0 }, vision: { dark: dv.value === '' ? null : Number(dv.value), blind: blind.checked } } }); closeModal(); } })));
+  }
+  function addLightSource() {
+    const m = activeMap(); if (!m) return;
+    placeToken({ name: 'Light', color: '#ffe066', size: 0.5, hidden: true, light: { bright: 20, dim: 40 } });
+    toast('A hidden light was placed in the middle of your view. Drag it where you want it; right-click it to change its brightness.');
+  }
+
+  // ---- easy setup: the Fog & vision section in the Maps tab ----
+  function fogSetupBox(m) {
+    const f = m.fog; const up = patch => request({ type: 'fog.set', mapId: m.id, patch });
+    const big = (mode, icon, title, sub) => el('button', { class: 'fogmode' + (f.mode === mode ? ' on' : ''), onclick: () => { up({ mode }); if (mode === 'manual' && !f.shapes.length) toast('The map is covered. Pick the 🌫 tool on the left and drag to reveal.'); if (mode === 'vision' && !m.walls.length) toast('Vision is on. Pick the 🧱 tool on the left to draw walls.'); } }, el('b', { text: icon + ' ' + title }), el('small', { text: sub }));
+    const box = el('div', { class: 'pagebox' },
+      el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { text: 'Fog of war' }), el('button', { class: 'small ghost', text: '📖 How it works', onclick: () => openFogTutorial() })),
+      el('div', { class: 'fogmodes' }, big('off', '☀', 'Off', 'Players see the whole map'), big('manual', '🌫', 'Draw it', 'You paint darkness and reveal places by hand'), big('vision', '🔦', 'Vision', 'Walls block sight; light and darkvision decide what each character sees')));
+    if (f.mode === 'manual') box.append(el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' },
+      el('button', { class: 'small primary', text: '🌫 Paint fog tool', onclick: () => pickTool('fog') }), el('button', { class: 'small', text: '🌑 Cover all', onclick: () => up({ startDark: true, shapes: [] }) }),
+      el('button', { class: 'small', text: '☀ Clear all', onclick: () => up({ startDark: false, shapes: [] }) }), el('button', { class: 'small ghost', text: '↶ Undo', onclick: () => request({ type: 'fog.undo', mapId: m.id }) })));
+    if (f.mode === 'vision') box.append(
+      el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Light on this map' }), el('select', { onchange: e => up({ light: e.target.value }) }, ...[['day', '☀ Daylight (see as far as walls allow)'], ['dim', '🌥 Dim (dusk, moonlight)'], ['dark', '🌑 Dark (only light and darkvision)']].map(([v, l]) => el('option', { value: v, text: l, selected: f.light === v })))),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('button', { class: 'small primary', text: '🧱 Draw walls & doors', onclick: () => pickTool('walls') }), el('button', { class: 'small', text: '💡 Add a light', onclick: addLightSource }), el('span', { class: 'dim', style: 'font-size:.75rem', text: m.walls.length + ' walls' })),
+      el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: f.shared, onchange: e => up({ shared: e.target.checked }) }), 'Party vision: every player sees what any character sees'),
+      el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: f.explored, onchange: e => up({ explored: e.target.checked }) }), 'Keep places they\'ve seen (shown darker)'),
+      el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: f.doors, onchange: e => up({ doors: e.target.checked }) }), 'Players can open and close doors'));
+    if (f.mode !== 'off') box.append(el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', checked: fogPreview, onchange: e => { fogPreview = e.target.checked; LS.set('tf-fog-preview', fogPreview); draw(); } }), 'Show me what the players see'));
+    return box;
+  }
+  function pickTool(t) { const b = $('#tools button[data-tool=' + t + ']'); if (b) b.click(); if (isPhone()) selectTab('map'); }
+  function openFogTutorial(page) {
+    const steps = [
+      ['Two kinds of fog', 'Open the Maps tab and find "Fog of war". Pick one for each map:\n\n🌫 Draw it: the map starts dark, and you reveal places by hand. Quick and simple, good for any map.\n\n🔦 Vision: you draw walls, and each player sees only what their character could really see: around corners, by torchlight, with darkvision. Best for dungeons.\n\nYou (the DM) always see the whole map. Tick "Show me what the players see" to check.'],
+      ['🌫 Draw it, in 3 steps', '1. In the Maps tab, click 🌫 Draw it. The whole map goes dark for players.\n2. Pick the 🌫 tool on the left toolbar.\n3. Drag on the map to reveal a box, circle or freehand shape. Switch to 🌑 Darken to hide places again, or hold Shift.\n\nUndo, Cover all and Clear all are in the little panel. Tokens in the fog are hidden from players.'],
+      ['🔦 Vision, step 1: walls', '1. In the Maps tab, click 🔦 Vision.\n2. Pick the 🧱 tool on the left.\n3. Click along the walls of your map: click to start, click at each corner, double-click (or press Enter) to finish. Walls snap to grid corners.\n4. For a door, switch the panel to 🚪 Door and draw it across the doorway. Anyone can click the middle of a door to open or close it (you can switch that off).\n\nPlayers can\'t walk through walls, and they can\'t see through them.'],
+      ['🔦 Vision, step 2: light', 'Choose the light for the map: ☀ Daylight, 🌥 Dim or 🌑 Dark.\n\nIn the dark, characters only see what is lit, or what is within their darkvision. Darkvision is read from the character sheet ("Darkvision 60 ft" in Senses) by itself.\n\nTo give a character a torch, right-click its token → 💡 Light & vision → Torch. For a brazier or a glowing crystal, click "💡 Add a light": it places an invisible light you can drag around.'],
+      ['🔦 Vision, step 3: play', 'Players place their characters and simply move them. Fog lifts around them as they walk, and places they have seen stay faintly visible.\n\nTick "Party vision" if everyone should share what any character sees.\n\nThat\'s it. Tip: if a player says they see nothing, check that their character token is on this map.']];
+    let i = page || 0;
+    const m = modal('📖 Fog of war: ' + steps[i][0]);
+    m.append(el('div', { style: 'white-space:pre-wrap;line-height:1.6;font-size:1.02rem', text: steps[i][1] }),
+      el('div', { class: 'row', style: 'margin-top:14px' }, el('span', { class: 'dim', text: (i + 1) + ' / ' + steps.length }), el('div', { class: 'grow' }),
+        i > 0 ? el('button', { class: 'ghost', text: '◀ Back', onclick: () => openFogTutorial(i - 1) }) : null,
+        i < steps.length - 1 ? el('button', { class: 'primary', text: 'Next ▶', onclick: () => openFogTutorial(i + 1) }) : el('button', { class: 'primary', text: 'Got it', onclick: closeModal })));
+  }
+
+  // ---- players on different maps ----
+  function playersOnMapsBox() {
+    const ps = Object.values(S.players).filter(p => p.id !== S.gmId);
+    const box = el('div', { class: 'pagebox' }, el('b', { text: 'Who is on which map' }),
+      el('div', { class: 'dim', style: 'font-size:.78rem', text: 'Split the party: each player can be on their own map. "Main map" follows the one marked LIVE.' }));
+    if (!ps.length) box.append(el('div', { class: 'dim', text: 'No players have joined yet.' }));
+    for (const p of ps) {
+      const cur = S.playerMaps && S.playerMaps[p.id] && S.maps[S.playerMaps[p.id]] ? S.playerMaps[p.id] : '';
+      box.append(el('div', { class: 'row' }, el('span', { class: 'grow', style: 'color:' + p.color, text: p.name }),
+        el('select', { onchange: e => request({ type: 'player.map', pid: p.id, mapId: e.target.value || null }) }, el('option', { value: '', text: '⭐ Main map (' + ((S.maps[S.activeMapId] || {}).name || 'none') + ')' }), ...Object.values(S.maps).map(mp => el('option', { value: mp.id, text: mp.name, selected: cur === mp.id })))));
+    }
+    if (ps.length && Object.keys(S.playerMaps || {}).length) box.append(el('button', { class: 'small', text: 'Bring everyone back to the main map', onclick: () => request({ type: 'map.activate', id: S.activeMapId, everyone: true }) }));
+    return box;
+  }
+
   // ================= RIGHT-CLICK: only the game's own menus =================
   // (text boxes keep the normal copy / paste menu)
   document.addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]'))) e.preventDefault(); });

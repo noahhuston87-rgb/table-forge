@@ -33,7 +33,9 @@ These warnings show up because the app isn't signed by a paid developer account.
 ## What's in it
 
 - **Rules switch:** 2014 or 2024 rules per game, switchable at any time. Exhaustion, weapon mastery, concentration and the quick reference follow the chosen rules.
-- **Character sheets:** abilities, saves, skills (proficiency and expertise), AC, HP and temporary HP, death saves, exhaustion, inspiration, attacks, spell slots and spells, limited-use features, inventory and coins, short and long rests. Click anything to roll. NPC and monster sheets are DM-only.
+- **Split the party:** move each player to their own map (Maps tab → "Who is on which map", or right-click their token). The DM can view any map without moving anyone.
+- **Fog of war, two kinds:** 🌫 **Draw it**: the map starts dark and the DM reveals or darkens places with a box, circle or freehand brush. 🔦 **Vision**: the DM draws walls and doors, picks daylight, dim or dark, and each player sees only what their character can see: line of sight, torches and lanterns, and darkvision (read from the sheet). Places already seen stay faintly visible, players can't walk through walls, and doors open with a click. There's a short tutorial under "📖 How it works".
+- **Character sheets:** locked until you click ✏ Edit. Abilities, saves, skills (proficiency and expertise; choose each skill's ability, rename skills, add your own), AC, HP and temporary HP, death saves, exhaustion, inspiration, attacks, spell slots and spells, limited-use features, inventory and coins, short and long rests. Click anything to roll. NPC and monster sheets are DM-only.
 - **Dice:** `/r 1d20+5`, advantage and disadvantage (`2d20kh1`, `2d20kl1`), `4d6dl1`, secret rolls, natural 20 and natural 1 shown.
 - **Attacks on the map:** target a token, pick an attack, and the hit against AC, criticals, range and long range, cover, resistances, temporary HP, 0 HP, death saves and concentration checks are all handled.
 - **Maps & tokens:** upload a map or make a blank one, and set the page size like Roll20: squares across and down, cell width in pixels (70 by default), and what one square is worth (5 ft by default). A grid tool lines up with grids already drawn on map pictures, and you can choose the upload resolution (up to the picture's original size). Tokens snap to the grid, show HP bars, conditions, facing and extra faces (Wild Shape, polymorph). Combat movement uses each creature's speed, with Dash.
@@ -41,7 +43,8 @@ These warnings show up because the app isn't signed by a paid developer account.
 - **My Library (everyone):** a Library tab where the DM and players keep their own tokens, NPCs, monsters and characters on their computer, in folders. Save from a sheet, the token menu or the monster library, then add or place it in any game. Saving again updates the saved copy, and you can export it as a file to move to another computer or share.
 - **Announcements:** the DM clicks **📣 Announce** to push pictures and text onto everyone's screen (or only chosen players). They pop up with a chime and stay in the chat. Anything can be forwarded: chat messages, journal handouts, homebrew pages, rules and pictures. The DM can let players announce too.
 - **Monster library:** core-rules and homebrew monsters, filtered by CR, added and placed in one click.
-- **Music & sound, journal, initiative tracker, house rules:** all from Night City Table.
+- **Initiative:** highest first; ties go to the higher Dexterity score.
+- **Music & sound, journal, house rules:** all from Night City Table.
 - **Look:** 122 preset themes (including Cottagecore), 24 overall shapes and styles (smooth, chunky, sharp, bubbly, pixel, glass, brutalist, cottagecore, stained glass…), plus a custom section with 100+ choices for every part: 150 fonts, 120 colour swatches per colour, 130 backgrounds, 120 frames, 108 button styles, 100 token rings and 120 dice styles.
 
 ## Updating

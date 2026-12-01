@@ -62,7 +62,8 @@
   let joinCode = null;
   const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false };
   const isGM = () => role === 'host';
-  const activeMap = () => S && S.activeMapId ? S.maps[S.activeMapId] : null;
+  let gmView = null; // the map the DM is looking at (players don't move with it)
+  const activeMap = () => { if (!S) return null; const id = isGM() ? (gmView && S.maps[gmView] ? gmView : S.activeMapId) : N.mapFor(S, me.id); return id ? S.maps[id] || null : null; };
   const playerName = id => (S && S.players[id] && S.players[id].name) || 'Someone';
   const playerColor = id => (S && S.players[id] && S.players[id].color) || '#8aa0c2';
   const ED = () => (S && S.edition) || '2024';
@@ -314,7 +315,8 @@
     const wb = $('#webBtn'); wb.classList.toggle('hidden', role !== 'host'); wb.textContent = '🌐 Web: ' + (S.allowWeb ? 'ON' : 'off'); wb.classList.toggle('primary', !!S.allowWeb);
     $('#backupBtn').classList.toggle('hidden', !isGM());
     $('#announceBtn').classList.toggle('hidden', !canAnnounce());
-    $$('.gmonly').forEach(b => b.classList.toggle('hidden', !isGM()));
+    $$('.gmonly,.gmtool').forEach(b => b.classList.toggle('hidden', !isGM()));
+    if (!isGM() && (tool === 'fog' || tool === 'walls')) $('#tools button[data-tool=move]').click();
     renderPeople();
     renderChat(full);
     renderMacroBar();
@@ -326,7 +328,9 @@
   function onOps(ops) {
     let mapChanged = false;
     for (const op of ops) {
-      if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete') mapChanged = true;
+      if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete' || op.type === 'player.map') mapChanged = true;
+      if (op.type === 'player.map' && op.pid === me.id) toast('🗺 The DM moved you to ' + ((S.maps[N.mapFor(S, me.id)] || {}).name || 'another map'));
+      if (op.type === 'map.activate' && !isGM() && !(S.playerMaps || {})[me.id]) toast('🗺 Now showing: ' + ((S.maps[op.id] || {}).name || 'a new map'));
       if (op.type === 'sheet.upsert' && openSheet && openSheet.id === op.sheet.id) refreshOpenSheet(op.sheet);
       if (op.type === 'sheet.delete' && openSheet && openSheet.id === op.id) closeModal();
       if (op.type === 'music.set') applyMusic();
@@ -334,7 +338,7 @@
       if (op.type === 'journal.entry.upsert' && openEntryId === op.entry.id) refreshOpenEntry();
       if (op.type === 'chat' && op.msg.announce && op.msg.from !== me.id) showAnnouncement(op.msg);
     }
-    if (mapChanged) fitView(false);
+    if (mapChanged) { fitView(false); toolPanel(); }
     renderAll(ops.some(o => o.type === 'meta' && o.settings)); // who may announce changed: redraw the chat's forward buttons
   }
   function renderPeople() {
@@ -471,7 +475,7 @@
   function fitView(force) { const m = activeMap(); if (!m) return; if (force || !views[m.id]) views[m.id] = fitFor(m); draw(); }
   const toWorld = (sx, sy) => { const v = view(); return { x: (sx - v.x) / v.z, y: (sy - v.y) / v.z }; };
   function tokenPx(t, m) { return t.size * m.grid.size; }
-  function visibleTokens(m) { return Object.values(m.tokens).filter(t => !t.hidden || isGM()); }
+  function visibleTokens(m) { return Object.values(m.tokens).filter(t => (!t.hidden || isGM()) && tokenSeen(m, t)); }
   let touchSlop = 0; // extra screen pixels around tokens for fingers
   function hitToken(wx, wy) {
     const m = activeMap(); if (!m) return null; const list = visibleTokens(m);
@@ -500,6 +504,7 @@
       ctx.stroke(); ctx.restore();
     }
     ctx.strokeStyle = TH.p; ctx.globalAlpha = 0.5; ctx.lineWidth = 2 / v.z; ctx.strokeRect(0, 0, m.w, m.h); ctx.globalAlpha = 1;
+    N.upgrade(S); drawFog(m, v); if (isGM() && tool === 'walls' && m.fog.mode !== 'vision') drawWalls(m, v); drawFogDraft(m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'under');
     for (const t of visibleTokens(m)) drawToken(t, m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'over');
@@ -625,6 +630,7 @@
     closeCtx(); if (!S) return; const m = activeMap(); if (!m) return;
     try { cv.setPointerCapture(e.pointerId); } catch (er) { }
     const w = toWorld(e.offsetX, e.offsetY);
+    if (fogPointer('down', e, w)) return;
     if (e.pointerType === 'touch' && tool === 'move') {
       const lt = hitToken(w.x, w.y);
       if (lt) { const cx = e.clientX, cy = e.clientY, sx = e.offsetX, sy = e.offsetY; longPress = { sx, sy, timer: setTimeout(() => { longPress = null; drag = null; draw(); if (navigator.vibrate) navigator.vibrate(15); openCtx(lt, cx, cy); }, 550) }; }
@@ -633,6 +639,7 @@
     if (e.altKey || tool === 'ping') { request({ type: 'ping', x: w.x, y: w.y, mapId: m.id }); return; }
     if (tool === 'ruler') { ruler = { x1: w.x, y1: w.y, x2: w.x, y2: w.y, active: true }; draw(); return; }
     if (tool === 'target') { const tt = hitToken(w.x, w.y); setTarget(tt && (!myTokenOnMap() || tt.id !== myTokenOnMap().id) ? tt : null); return; }
+    if (tool === 'move' && m.fog && m.fog.mode === 'vision') { const dr = hitDoor(m, w.x, w.y); if (dr && (isGM() || (m.fog.doors !== false && pointSeen(m, (dr.x1 + dr.x2) / 2, (dr.y1 + dr.y2) / 2)))) { request({ type: 'wall.update', mapId: m.id, id: dr.id, open: !dr.open }); return; } }
     const t = hitToken(w.x, w.y);
     if (t) {
       selected = t.id;
@@ -656,6 +663,7 @@
     }
     if (pan) { const v = view(); const dx = e.offsetX - pan.sx, dy = e.offsetY - pan.sy; if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true; v.x += dx; v.y += dy; pan.sx = e.offsetX; pan.sy = e.offsetY; draw(); return; }
     const w = toWorld(e.offsetX, e.offsetY);
+    if (fogPointer('move', e, w)) return;
     if (drag) { drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; draw(); return; }
     if (ruler && ruler.active) { ruler.x2 = w.x; ruler.y2 = w.y; draw(); }
     const t = hitToken(w.x, w.y); cv.style.cursor = tool === 'ruler' || tool === 'target' ? 'crosshair' : tool === 'ping' ? 'cell' : t && canMoveToken(t) ? 'grab' : 'default';
@@ -670,6 +678,7 @@
   cv.addEventListener('pointerup', e => {
     cancelLongPress(); if (touchEnd(e)) return;
     const m = activeMap();
+    if (!pan && fogPointer('up', e, toWorld(e.offsetX, e.offsetY))) return;
     if (pan) { const wasRight = pan.button === 2 && !pan.moved; pan = null; if (wasRight && ctxDown) { const t = hitToken(ctxDown.w.x, ctxDown.w.y); if (t) openCtx(t, ctxDown.x, ctxDown.y); } ctxDown = null; return; }
     if (drag && m) {
       const t = m.tokens[drag.id]; let x = drag.x, y = drag.y;
@@ -689,10 +698,10 @@
     const k = Math.exp(-e.deltaY * 0.0015); const nz = Math.max(0.05, Math.min(8, v.z * k));
     v.x = e.offsetX - (e.offsetX - v.x) * (nz / v.z); v.y = e.offsetY - (e.offsetY - v.y) * (nz / v.z); v.z = nz; draw();
   }, { passive: false });
-  cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
+  cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); if (fogPointer('dbl', e, w)) return; const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
   function zoomBy(k) { const v = view(); const cx = W / 2, cy = H / 2; const nz = Math.max(0.05, Math.min(8, v.z * k)); v.x = cx - (cx - v.x) * (nz / v.z); v.y = cy - (cy - v.y) * (nz / v.z); v.z = nz; draw(); }
   $('#zoomIn').onclick = () => zoomBy(1.25); $('#zoomOut').onclick = () => zoomBy(0.8); $('#centerBtn').onclick = () => fitView(true);
-  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); });
+  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); closeModal(); closeCtx(); $$('.popover').forEach(p => p.remove()); return; }
     if (e.target.matches('input,textarea,select')) return;
@@ -729,6 +738,8 @@
       items.push([t.hidden ? 'Show to players' : 'Hide from players', () => upd({ hidden: !t.hidden })]);
       items.push(['Link to a character…', () => linkTokenDialog(t)]);
     }
+    if (canMoveToken(t)) items.push(['💡 Light & vision…' + (t.light ? ' (' + t.light.bright + '/' + t.light.dim + ' ft)' : ''), () => openLightDialog(t)]);
+    if (isGM() && t.ownerId && S.players[t.ownerId] && t.ownerId !== me.id) items.push(['🗺 Send ' + playerName(t.ownerId) + ' to another map…', () => { const mm = modal('Send ' + playerName(t.ownerId) + ' to…'); mm.append(...Object.values(S.maps).map(mp => el('button', { class: 'grow', style: 'display:block;width:100%;margin:4px 0', text: mp.name + (mp.id === S.activeMapId ? ' (main map)' : ''), onclick: () => { request({ type: 'player.map', pid: t.ownerId, mapId: mp.id === S.activeMapId ? null : mp.id }); closeModal(); toast(playerName(t.ownerId) + ' sent to ' + mp.name + '. Place their character there.'); } }))); }]);
     if (canMoveToken(t) || isGM()) items.push(['📦 Save token to my library', () => vaultSaveToken(t)]);
     if (t.sheetId && S.sheets[t.sheetId] && canEditSheet(S.sheets[t.sheetId])) items.push(['📦 Save character to my library', () => vaultSaveSheet(S.sheets[t.sheetId])]);
     if (canMoveToken(t)) items.push(['Delete token', () => request({ type: 'token.delete', mapId: m.id, id: t.id })]);
@@ -776,12 +787,13 @@
       el('label', { class: 'row', style: 'font-size:.78rem' }, el('span', { class: 'grow', text: 'Upload quality (longest side)' }),
         el('select', { onchange: e => LS.set('tf-map-quality', Number(e.target.value)) }, ...[[2048, '2048 px (fast)'], [4096, '4096 px (sharp)'], [8192, '8192 px (very sharp, big)'], [16000, 'Original (up to 16000 px)']].map(([v, l]) => el('option', { value: v, text: l, selected: q === v })))));
     const maps = Object.values(S.maps);
-    if (maps.length) box.append(el('div', { class: 'section-h', text: 'MAPS (THE HIGHLIGHTED ONE IS WHAT PLAYERS SEE)' }));
+    if (maps.length) box.append(el('div', { class: 'section-h', text: 'MAPS · ⭐ LIVE = THE MAIN MAP PLAYERS SEE' }));
     for (const m of maps) {
       const act = m.id === S.activeMapId;
       box.append(el('div', { class: 'item' + (act ? ' active' : '') },
-        el('div', { class: 'grow' }, el('div', { text: m.name, style: 'font-weight:700' }), el('div', { class: 'dim', style: 'font-size:13px', text: Object.keys(m.tokens).length + ' tokens' })),
-        act ? el('span', { class: 'badge b-ok', text: 'LIVE' }) : el('button', { class: 'small', text: 'Show to players', onclick: () => request({ type: 'map.activate', id: m.id }) }),
+        el('div', { class: 'grow' }, el('div', { text: m.name + (activeMap() && activeMap().id === m.id ? '  👁' : ''), style: 'font-weight:700' }), el('div', { class: 'dim', style: 'font-size:13px', text: Object.keys(m.tokens).length + ' tokens' + (m.fog && m.fog.mode !== 'off' ? ' · ' + (m.fog.mode === 'vision' ? '🔦 vision' : '🌫 fog') : '') + (Object.entries(S.playerMaps || {}).filter(([, id]) => id === m.id).length ? ' · ' + Object.entries(S.playerMaps).filter(([, id]) => id === m.id).map(([pid]) => playerName(pid)).join(', ') + ' here' : '') })),
+        activeMap() && activeMap().id === m.id ? null : el('button', { class: 'small ghost', text: 'View', title: 'Look at this map yourself (players don\'t move)', onclick: () => { gmView = m.id; fitView(false); renderMaps(); toolPanel(); } }),
+        act ? el('span', { class: 'badge b-ok', text: '⭐ LIVE' }) : el('button', { class: 'small', text: 'Show to players', title: 'Make this the main map for everyone who isn\'t on their own map', onclick: () => { gmView = m.id; request({ type: 'map.activate', id: m.id }); } }),
         el('button', { class: 'small ghost danger', text: '✕', title: 'Delete map', onclick: () => askConfirm('Delete map "' + m.name + '"?', 'Its tokens are deleted too.', 'Delete', () => request({ type: 'map.delete', id: m.id })) })));
     }
     const m = activeMap(); if (!m) return;
@@ -789,7 +801,8 @@
     const num = (label, val, min, max, fn) => el('label', { class: 'row' }, el('span', { class: 'grow', text: label }), el('input', { type: 'number', value: val, min, max, onchange: e => fn(Number(e.target.value)) }));
     const g = m.grid, cols = m.w / g.size, rows = m.h / g.size;
     const r1 = n => Math.round(n * 100) / 100;
-    box.append(el('div', { class: 'section-h', text: 'CURRENT MAP' }),
+    box.append(el('div', { class: 'section-h', text: 'PLAYERS & FOG' }), playersOnMapsBox(), fogSetupBox(m));
+    box.append(el('div', { class: 'section-h', text: 'THE MAP YOU ARE VIEWING' }),
       el('label', { class: 'row' }, el('span', { text: 'Name' }), el('input', { class: 'grow', value: m.name, onchange: e => up({ name: e.target.value }) })),
       el('div', { class: 'pagebox' },
         el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { text: 'Page size' }), el('span', { class: 'dim mono', style: 'font-size:.8rem', text: Math.round(m.w) + ' × ' + Math.round(m.h) + ' px' })),
