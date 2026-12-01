@@ -904,6 +904,7 @@
       const t = tokFor(e); const b = t ? moveBudget(t) : null;
       box.append(el('div', { class: 'init-row' + (i === init.turn ? ' cur' : '') },
         el('span', { class: 'v', text: String(e.value) }),
+        (init.list[i - 1] && init.list[i - 1].value === e.value) || (init.list[i + 1] && init.list[i + 1].value === e.value) ? el('span', { class: 'badge b-vis', title: 'Tied: the higher Dexterity score goes first', text: 'DEX ' + (e.dex ?? 10) }) : null,
         el('div', { class: 'grow' }, el('div', { text: e.name }),
           b ? el('div', { class: 'dim', style: 'font-size:.72rem', text: 'moved ' + (b.used || 0) + ' / ' + b.run + ' ft' + (b.left <= 0 ? ' · no movement left' : b.used < 0 ? ' · dashing' : '') }) : null, e.sheetId && S.sheets[e.sheetId] ? el('div', { class: 'dim', style: 'font-size:.72rem', text: 'AC ' + S.sheets[e.sheetId].ac + ' · HP ' + (S.sheets[e.sheetId].ownerId || isGM() ? S.sheets[e.sheetId].hp.cur + '/' + N.hpMax(S.sheets[e.sheetId], ED()) : N.hpStatus(S.sheets[e.sheetId], ED()).label) }) : null),
         i === init.turn ? el('span', { class: 'badge b-crit', text: 'NOW' }) : null,
@@ -911,7 +912,7 @@
         isGM() ? el('button', { class: 'small ghost', text: '✕', onclick: () => { const l = init.list.filter(x => x.id !== e.id); set(l, Math.min(init.turn, Math.max(0, l.length - 1))); } }) : null));
     });
     if (isGM()) {
-      const n = el('input', { class: 'grow', placeholder: 'Name' }), v = el('input', { type: 'number', value: 10 });
+      const n = el('input', { class: 'grow', placeholder: 'Name' }), v = el('input', { type: 'number', value: 10, title: 'Initiative total' }), dx = el('input', { type: 'number', value: 10, title: 'Dexterity score (breaks ties)', style: 'width:60px' });
       const next = () => { const len = Math.max(1, init.list.length); const t = (init.turn + 1) % len; set(init.list, t, t === 0 ? { newRound: true } : null); if (t === 0) toast('Round ' + (init.round + 1) + ': movement resets'); };
       const rules = (patch) => request({ type: 'init.set', init: { list: init.list, turn: init.turn, rules: Object.assign({}, init.rules, patch) } });
       box.append(el('div', { class: 'row' },
@@ -924,12 +925,13 @@
         el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: init.rules.turnOnly, onchange: e => rules({ turnOnly: e.target.checked }) }), 'Players can only move on their own turn'),
         el('div', { class: 'dim', style: 'font-size:.75rem', text: 'You (the DM) can always move any token. Movement only counts for tokens linked to a character.' }),
         el('div', { class: 'section-h', text: 'ADD BY HAND' }),
-        el('div', { class: 'row' }, n, v, el('button', { text: 'Add', onclick: () => { if (!n.value.trim()) return; const l = init.list.concat([{ id: N.uid(), name: n.value.trim(), value: Number(v.value) || 0 }]).sort((a, b) => b.value - a.value); set(l); } })));
+        el('div', { class: 'row' }, n, v, el('span', { class: 'dim', text: 'DEX' }), dx, el('button', { text: 'Add', onclick: () => { if (!n.value.trim()) return; const l = init.list.concat([{ id: N.uid(), name: n.value.trim(), value: Number(v.value) || 0, dex: Number(dx.value) || 10 }]).sort(N.initOrder); set(l); } })),
+        el('div', { class: 'dim', style: 'font-size:.75rem', text: 'Order: highest initiative first. On a tie, the higher Dexterity score goes first.' }));
     }
   }
   function rollInit(s, adv) {
     const b = N.initBonus(s, ED());
-    rollReq(N.d20(adv || 0) + sign(b), s.name + ': Initiative (' + sign(b) + ')' + (adv > 0 ? ' with advantage' : adv < 0 ? ' with disadvantage' : ''), { init: { name: s.name, sheetId: s.id, dex: N.abilMod(s, 'DEX') }, kind: 'check' });
+    rollReq(N.d20(adv || 0) + sign(b), s.name + ': Initiative (' + sign(b) + ')' + (adv > 0 ? ' with advantage' : adv < 0 ? ' with disadvantage' : ''), { init: { name: s.name, sheetId: s.id, dexScore: N.abilScore(s, 'DEX') }, kind: 'check' });
   }
 
   // ================= SHEETS PANE =================
@@ -961,7 +963,7 @@
     if (isGM()) s.ownerId = kind === 'pc' ? me.id : null;
     if (kind === 'monster') { s.cr = '1'; s.hp = { max: 20, cur: 20, temp: 0 }; s.ac = 12; s.hitDice = '3d8+6'; }
     request({ type: 'sheet.upsert', sheet: s });
-    setTimeout(() => { const f = Object.values(S.sheets).filter(x => x.name === s.name).sort((a, b) => b.updatedAt - a.updatedAt)[0]; if (f) openSheetModal(f.id); }, role === 'host' ? 30 : 700);
+    setTimeout(() => { const f = Object.values(S.sheets).filter(x => x.name === s.name).sort((a, b) => b.updatedAt - a.updatedAt)[0]; if (f) openSheetModal(f.id, true); }, role === 'host' ? 30 : 700);
   }
 
   // ================= MODAL =================
@@ -976,7 +978,8 @@
   // ================= CHARACTER SHEET (D&D 5e) =================
   let openSheet = null; // draft being edited
   let sheetSaveTimer = null;
-  function openSheetModal(id) { const s = S.sheets[id]; if (!s) return; openSheet = N.clone(s); renderSheetModal(true); }
+  let sheetEditing = false; // the sheet opens locked; the Edit button unlocks it
+  function openSheetModal(id, edit) { const s = S.sheets[id]; if (!s) return; if (!openSheet || openSheet.id !== id) sheetEditing = !!edit; openSheet = N.clone(s); renderSheetModal(true); }
   function refreshOpenSheet(fresh) {
     const ov = $('#overlay'); if (!ov || !openSheet) return;
     if (ov.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return; // they're typing
@@ -1002,9 +1005,10 @@
   }
   function renderSheetModal(first) {
     const s = openSheet; if (!s) return;
-    const ed = canEditSheet(S.sheets[s.id] || s); const E = ED();
+    const canEd = canEditSheet(S.sheets[s.id] || s); const ed = canEd && sheetEditing; const E = ED();
     const prev = $('#overlay'); const scroll = prev ? prev.scrollTop : 0;
-    const m = modal((ed ? '' : '👁 ') + s.name, true); const ov = $('#overlay');
+    const m = modal((canEd ? '' : '👁 ') + s.name, true); const ov = $('#overlay'); m.classList.toggle('editing', ed);
+    if (canEd) m.insertBefore(el('button', { class: 'editbtn ' + (ed ? 'primary' : 'pink'), text: ed ? '✓ Done editing' : '✏ Edit', title: ed ? 'Lock the sheet again' : 'Unlock the sheet to change it', onclick: () => { sheetEditing = !sheetEditing; if (!sheetEditing) { clearTimeout(sheetSaveTimer); request({ type: 'sheet.upsert', sheet: N.clone(openSheet) }); } renderSheetModal(false); } }), m.children[1]);
     const change = (fn, rerender) => e => { fn(e.target.type === 'number' ? Number(e.target.value) : (e.target.type === 'checkbox' ? e.target.checked : e.target.value)); saveSheetSoon(); if (rerender !== false) renderSheetModal(false); };
     const inp = (val, fn, attrs) => el('input', Object.assign({ value: val, disabled: !ed, onchange: change(fn) }, attrs || {}));
     const pb = N.profBonus(s); const ex = N.exhaustion(s, E);
@@ -1013,7 +1017,7 @@
     // ---- header ----
     const portrait = el('div', { class: 'portrait', title: ed ? 'Click to change picture' : '', style: s.portrait ? 'background-image:url("' + s.portrait.replace(/"/g, '%22') + '")' : '', onclick: () => { if (ed) pickImage(400, u => { s.portrait = u; saveSheetSoon(); renderSheetModal(false); }); } }, s.portrait ? '' : (ed ? 'Click to add picture' : ''));
     const portraitBox = ed ? el('div', { class: 'col', style: 'gap:4px;align-items:center' }, portrait, el('button', { class: 'small ghost', text: '🪙 Token maker', onclick: () => openTokenMaker(u => { s.portrait = u; saveSheetSoon(); renderSheetModal(false); }, { src: s.portrait || '' }) })) : portrait;
-    const kindSel = isGM() ? el('select', { onchange: change(v => { s.kind = v; }) }, ...[['pc', 'Player character'], ['npc', 'NPC'], ['monster', 'Monster']].map(([k, l]) => el('option', { value: k, text: l, selected: s.kind === k }))) : null;
+    const kindSel = isGM() ? el('select', { disabled: !ed, onchange: change(v => { s.kind = v; }) }, ...[['pc', 'Player character'], ['npc', 'NPC'], ['monster', 'Monster']].map(([k, l]) => el('option', { value: k, text: l, selected: s.kind === k }))) : null;
     const classList = el('datalist', { id: 'tfClasses' }, ...N.CLASSES.map(c => el('option', { value: c })));
     const idRow = s.kind === 'monster'
       ? el('div', { class: 'row', style: 'flex-wrap:wrap' }, lbl('Type'), inp(s.ctype, v => { s.ctype = v; }, { class: 'grow', placeholder: 'Medium humanoid, neutral' }), lbl('CR'), inp(s.cr, v => { s.cr = v; }, { style: 'width:60px' }), lbl('Size'),
@@ -1027,7 +1031,7 @@
         s.kind === 'monster' ? null : el('div', { class: 'row', style: 'flex-wrap:wrap' }, lbl('Background'), inp(s.background, v => { s.background = v; }, { style: 'width:130px' }), lbl('Alignment'), inp(s.alignment, v => { s.alignment = v; }, { style: 'width:120px' }), lbl('XP'), inp(s.xp, v => { s.xp = v; }, { type: 'number', style: 'width:80px' })),
         el('div', { class: 'row', style: 'flex-wrap:wrap' },
           isGM() ? lbl('Owner') : null,
-          isGM() ? el('select', { onchange: e => { s.ownerId = e.target.value || null; if (s.ownerId && s.kind !== 'pc') s.kind = 'pc'; request({ type: 'sheet.upsert', sheet: N.clone(s) }); } }, el('option', { value: '', text: 'DM only' }), ...Object.values(S.players).map(p => el('option', { value: p.id, text: p.name, selected: p.id === s.ownerId }))) : el('span', { class: 'dim', text: 'Player: ' + (s.ownerId ? playerName(s.ownerId) : 'DM') }),
+          isGM() ? el('select', { disabled: !ed, onchange: e => { s.ownerId = e.target.value || null; if (s.ownerId && s.kind !== 'pc') s.kind = 'pc'; request({ type: 'sheet.upsert', sheet: N.clone(s) }); } }, el('option', { value: '', text: 'DM only' }), ...Object.values(S.players).map(p => el('option', { value: p.id, text: p.name, selected: p.id === s.ownerId }))) : el('span', { class: 'dim', text: 'Player: ' + (s.ownerId ? playerName(s.ownerId) : 'DM') }),
           kindSel, s.source ? el('span', { class: 'dim', style: 'font-size:.75rem', text: 'From ' + s.source.site }) : null)),
       el('div', { class: 'wallets' },
         wallet('Armor Class', inp(s.ac, v => { s.ac = v; }, { type: 'number', class: 'wv' }), 'var(--p)'),
@@ -1046,13 +1050,20 @@
           el('input', { type: 'checkbox', checked: v.save, disabled: !ed, title: 'Proficient in this saving throw', onchange: change(x => { v.save = x; }) }),
           el('button', { class: 'small ghost', text: 'Save ' + sign(N.saveBonus(s, a, E)), title: 'Roll a ' + N.ABIL_NAMES[a] + ' saving throw', onclick: () => d20Roll(s, N.saveBonus(s, a, E), s.name + ': ' + N.ABIL_NAMES[a] + ' save', 'save') })));
     }));
-    const skillRows = el('div', { class: 'skills5' }, ...N.SKILLS.map(([k, nm, a]) => {
+    const skillRows = el('div', { class: 'skills5' + (ed ? ' editing' : '') }, ...N.skillsOf(s).map(([k, nm, a, custom]) => {
       const r = N.skillRank(s, k);
-      return el('div', { class: 'sk5' + (r ? ' trained' : '') },
-        el('button', { class: 'small ghost pr', text: r === 2 ? '◆' : r === 1 ? '●' : '○', title: 'Click: not proficient → proficient → expertise', disabled: !ed, onclick: () => { s.skills[k] = (r + 1) % 3; if (!s.skills[k]) delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } }),
-        el('span', { class: 'n', text: nm }), el('span', { class: 's', text: a }),
-        el('button', { class: 'small', text: sign(N.skillBonus(s, k, E)), title: 'Roll ' + nm, onclick: () => d20Roll(s, N.skillBonus(s, k, E), s.name + ': ' + nm, 'check') }));
+      const cycle = el('button', { class: 'small ghost pr', text: r === 2 ? '◆' : r === 1 ? '●' : '○', title: ed ? 'Click: not proficient → proficient → expertise' : 'Proficiency (click ✏ Edit to change)', disabled: !ed, onclick: () => { s.skills[k] = (r + 1) % 3; if (!s.skills[k]) delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } });
+      const roll = el('button', { class: 'small', text: sign(N.skillBonus(s, k, E)), title: 'Roll ' + nm, onclick: () => d20Roll(s, N.skillBonus(s, k, E), s.name + ': ' + nm, 'check') });
+      if (!ed) return el('div', { class: 'sk5' + (r ? ' trained' : '') }, cycle, el('span', { class: 'n', text: nm }), el('span', { class: 's', text: a }), roll);
+      const rename = el('input', { class: 'n', value: nm, title: 'Rename this skill', onchange: e => { const v = e.target.value.trim(); if (custom) { const c = s.customSkills.find(x => x.key === k); if (c) c.name = v || c.name; } else { s.skillNames = s.skillNames || {}; const base = N.SKILLS.find(x => x[0] === k)[1]; if (!v || v === base) delete s.skillNames[k]; else s.skillNames[k] = v; } saveSheetSoon(); renderSheetModal(false); } });
+      const abSel = el('select', { class: 's', title: 'Which ability this skill uses', onchange: e => { if (custom) { const c = s.customSkills.find(x => x.key === k); if (c) c.abil = e.target.value; } else { s.skillAbil = s.skillAbil || {}; const base = N.SKILLS.find(x => x[0] === k)[2]; if (e.target.value === base) delete s.skillAbil[k]; else s.skillAbil[k] = e.target.value; } saveSheetSoon(); renderSheetModal(false); } }, ...N.ABILS.map(x => el('option', { value: x, text: x, selected: x === a })));
+      const del = el('button', { class: 'small ghost danger', text: '✕', title: custom ? 'Delete this skill' : 'Hide this skill (you can bring it back)', onclick: () => { if (custom) s.customSkills = s.customSkills.filter(x => x.key !== k); else { s.skillHidden = (s.skillHidden || []).concat([k]); } delete s.skills[k]; saveSheetSoon(); renderSheetModal(false); } });
+      return el('div', { class: 'sk5 ed' + (r ? ' trained' : '') }, cycle, rename, abSel, roll, del);
     }));
+    const skillTools = ed ? el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:6px' },
+      el('button', { class: 'small', text: '+ New skill', onclick: () => { s.customSkills = s.customSkills || []; s.customSkills.push({ key: 'c_' + N.uid(8), name: 'New skill', abil: 'INT' }); saveSheetSoon(); renderSheetModal(false); setTimeout(() => { const ins = $$('.skills5.editing input.n'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } }, 30); } }),
+      (s.skillHidden || []).length ? el('button', { class: 'small ghost', text: 'Bring back hidden skills (' + s.skillHidden.length + ')', onclick: () => { s.skillHidden = []; saveSheetSoon(); renderSheetModal(false); } }) : null,
+      (Object.keys(s.skillNames || {}).length || Object.keys(s.skillAbil || {}).length) ? el('button', { class: 'small ghost', text: 'Reset names & abilities', title: 'Standard skill names and abilities again (your custom skills stay)', onclick: () => { s.skillNames = {}; s.skillAbil = {}; saveSheetSoon(); renderSheetModal(false); } }) : null) : null;
     const tile = (k, v, sub, onclick) => el('div', { class: 'tile' + (onclick ? ' click' : ''), onclick }, el('div', { class: 'tk', text: k }), el('div', { class: 'tv', text: v }), el('div', { class: 'ts', text: sub }));
     const sDC = N.spellDC(s);
     const tiles = el('div', { class: 'tiles' },
@@ -1061,7 +1072,7 @@
       tile('PASSIVE PERCEPTION', String(N.passive(s, 'perception', E)), '10 + Perception'),
       tile('PASSIVE INSIGHT', String(N.passive(s, 'insight', E)), '10 + Insight'),
       sDC !== null ? tile('SPELL SAVE DC', String(sDC), 'attack ' + sign(N.spellAttack(s))) : null,
-      tile('HIT DICE', s.hitDice || '—', s.hitDiceLeft + ' left', s.hitDice ? () => { const dm = (String(s.hitDice).match(/d(\d+)/) || [0, 8])[1]; if (ed && s.hitDiceLeft > 0) { s.hitDiceLeft -= 1; saveSheetSoon(); } rollReq('1d' + dm + sign(N.abilMod(s, 'CON')), s.name + ': spends a Hit Die (short rest healing)'); } : null));
+      tile('HIT DICE', s.hitDice || '—', s.hitDiceLeft + ' left', s.hitDice ? () => { const dm = (String(s.hitDice).match(/d(\d+)/) || [0, 8])[1]; if (canEd && s.hitDiceLeft > 0) { s.hitDiceLeft -= 1; saveSheetSoon(); } rollReq('1d' + dm + sign(N.abilMod(s, 'CON')), s.name + ': spends a Hit Die (short rest healing)'); } : null));
     const deathBox = s.kind === 'pc' ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, el('b', { text: 'DEATH SAVES' }),
       el('span', { class: 'dim', text: 'Successes' }), ...[0, 1, 2].map(i => el('input', { type: 'checkbox', checked: s.deathSaves.s > i, disabled: !ed, onchange: change(x => { s.deathSaves.s = x ? i + 1 : i; }) })),
       el('span', { class: 'dim', text: 'Failures' }), ...[0, 1, 2].map(i => el('input', { type: 'checkbox', checked: s.deathSaves.f > i, disabled: !ed, onchange: change(x => { s.deathSaves.f = x ? i + 1 : i; }) })),
@@ -1072,7 +1083,7 @@
       ex.text ? el('span', { class: 'dim', style: 'font-size:.8rem', text: ex.text }) : null,
       lbl('Concentrating on'), inp(s.concentration, v => { s.concentration = v; }, { style: 'width:140px', placeholder: 'nothing' }),
       lbl('Speed (ft)'), inp(s.speed, v => { s.speed = v; }, { type: 'number', style: 'width:60px' }), inp(s.speedText, v => { s.speedText = v; }, { placeholder: 'fly 60 ft, swim 30 ft', style: 'width:150px' }));
-    const restRow = ed ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
+    const restRow = canEd ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
       el('button', { class: 'small', text: '☕ Short rest', title: 'Resets short-rest resources and warlock pact slots', onclick: () => rest(s, 'short') }),
       el('button', { class: 'small', text: '🛏 Long rest', title: 'Full HP, spell slots, resources, half your Hit Dice back' + (E === '2024' ? ', exhaustion −1' : ', exhaustion −1'), onclick: () => rest(s, 'long') }),
       el('button', { class: 'small pink', text: '❤ Damage / heal…', onclick: () => openHpDialog(s.id) })) : null;
@@ -1083,7 +1094,7 @@
         lbl('Initiative extra'), inp(s.initExtra, v => { s.initExtra = v; }, { type: 'number', style: 'width:56px' }),
         el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.jack, disabled: !ed, onchange: change(x => { s.jack = x; }) }), 'Jack of All Trades')));
     const mainBox = [el('div', { class: 'box full' }, advBar(), el('h3', { text: 'ABILITIES · CLICK TO ROLL CHECKS AND SAVES' }), abilBox, tiles, statusBox, deathBox, restRow),
-      el('div', { class: 'box' }, el('h3', { text: 'SKILLS · ○ none ● proficient ◆ expertise' }), skillRows), defBox];
+      el('div', { class: 'box' }, el('h3', { text: 'SKILLS · ○ none ● proficient ◆ expertise' + (ed ? ' · rename, change ability, add or remove' : '') }), skillRows, skillTools), defBox];
 
     // ---- attacks ----
     const at = el('table', { class: 'wt' }, el('tr', null, ...['Attack', 'Ability', 'Prof', 'Bonus', 'Damage', 'Type', 'Range', E === '2024' ? 'Mastery' : null, 'Ammo', ''].filter(Boolean).map(h => el('th', { text: h }))));
@@ -1173,15 +1184,15 @@
       el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...(s.macros || []).map(mc => el('button', { class: 'small primary', style: 'text-transform:none', title: mc.formula + (ed ? ' (right-click to edit)' : ''), text: '▶ ' + mc.name, onclick: () => runMacro(s, mc), oncontextmenu: e => { e.preventDefault(); if (ed) editMacroDialog(s, mc, () => openSheetModal(s.id)); } })),
         ed ? el('button', { class: 'small ghost', text: '+ New macro', onclick: () => editMacroDialog(s, null, () => openSheetModal(s.id)) }) : null),
       el('div', { class: 'dim', style: 'font-size:.78rem;margin:8px 0 4px', text: 'Toggles: switched-on ones (●) are added to your rolls automatically (Bless, Rage, Hunter\'s Mark…).' }),
-      modChips(s, ed, () => { saveSheetSoon(); renderSheetModal(false); }),
+      modChips(s, canEd, () => { saveSheetSoon(); renderSheetModal(false); }),
       ed ? el('button', { class: 'small ghost', style: 'margin-top:6px', text: 'Edit toggles…', onclick: () => editModsDialog(s, () => openSheetModal(s.id)) }) : null);
     const notes = el('div', { class: 'box full' }, el('h3', { text: 'NOTES · BACKSTORY · ALLIES' }), el('textarea', { disabled: !ed, style: 'width:100%;min-height:160px', value: s.notes, onchange: change(v => { s.notes = v; }, false) }));
     const foot = el('div', { class: 'row full' }, el('div', { class: 'grow' }),
-      ed ? el('button', { class: 'pink', text: '📦 Save to library', title: 'Keep a copy on this computer to use in any game (saving again updates it)', onclick: () => vaultSaveSheet(s) }) : null,
-      ed ? el('button', { class: 'ghost', text: 'Download sheet', onclick: () => downloadJSON({ type: 'tf-character', sheet: s }, s.name.replace(/[^\w-]+/g, '_') + '.tf-character.json') }) : null,
+      canEd ? el('button', { class: 'pink', text: '📦 Save to library', title: 'Keep a copy on this computer to use in any game (saving again updates it)', onclick: () => vaultSaveSheet(s) }) : null,
+      canEd ? el('button', { class: 'ghost', text: 'Download sheet', onclick: () => downloadJSON({ type: 'tf-character', sheet: s }, s.name.replace(/[^\w-]+/g, '_') + '.tf-character.json') }) : null,
       isGM() ? el('button', { class: 'ghost', text: 'Duplicate', title: 'Make a copy (for more monsters of the same kind)', onclick: () => { const c = N.clone(s); delete c.id; c.name = s.name.replace(/ #\d+$/, '') + ' #' + (Object.values(S.sheets).filter(x => x.name.startsWith(s.name.replace(/ #\d+$/, ''))).length + 1); request({ type: 'sheet.upsert', sheet: c }); toast('Copied: ' + c.name); } }) : null,
       ed ? el('button', { class: 'ghost danger', text: 'Delete', onclick: () => askConfirm('Delete ' + s.name + '?', 'This sheet is removed for everyone.', 'Delete', () => request({ type: 'sheet.delete', id: s.id })) }) : null,
-      el('button', { class: 'primary', text: 'Done', onclick: closeModal }));
+      el('button', { class: 'primary', text: 'Close', onclick: closeModal }));
     const tabs = [['main', 'Main'], ['attacks', 'Attacks'], ['spells', 'Spells'], ['features', s.kind === 'monster' ? 'Traits & actions' : 'Features'], ['inventory', 'Inventory'], ['macros', 'Macros'], ['notes', 'Notes']];
     const tabBar = el('div', { class: 'sheettabs full' }, ...tabs.map(([k, l]) => el('button', { class: sheetTab === k ? 'on' : '', text: l, onclick: () => { sheetTab = k; renderSheetModal(false); } })));
     const body = sheetTab === 'attacks' ? [atkBox] : sheetTab === 'spells' ? [spellBox] : sheetTab === 'features' ? [resBox, featBox] : sheetTab === 'inventory' ? [invBox] : sheetTab === 'macros' ? [macBox] : sheetTab === 'notes' ? [notes] : mainBox;
@@ -1189,7 +1200,7 @@
     m.appendChild(el('div', { class: 'sheet' }, head, tabBar, ...body, foot));
     openSheet = s;
     ov.scrollTop = scroll;
-    if (!ed && first) toast('You can view this character but only its owner or the DM can change it.');
+    if (!canEd && first) toast('You can view this character but only its owner or the DM can change it.');
   }
   function wallet(label, body, color, sub) { return el('div', { class: 'wallet', style: '--wc:' + color }, el('div', { class: 'wl', text: label }), body, sub ? el('div', { class: 'ws', text: sub }) : null); }
   function deathSave(s) {

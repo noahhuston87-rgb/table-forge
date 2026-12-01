@@ -25,11 +25,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // player makes a character and saves it
   await pl.click('#tabs button[data-tab=sheets]'); await pl.click('text=+ New character'); await pl.waitForSelector('.sheet'); await sleep(300);
   await pl.fill('.dname', 'Rowan Thistle'); await pl.press('.dname', 'Tab'); await sleep(600);
-  await pl.click('.sheet button:has-text("Save to library")'); await sleep(400); await pl.click('text=Done');
+  await pl.click('.sheet button:has-text("Save to library")'); await sleep(400); await pl.click('.sheet button:has-text("Close")');
   // DM saves a token and an NPC
   await gm.click('#tabs button[data-tab=sheets]'); await gm.click('text=+ New NPC'); await gm.waitForSelector('.sheet'); await sleep(300);
   await gm.fill('.dname', 'Innkeeper Bram'); await gm.press('.dname', 'Tab'); await sleep(600);
-  await gm.click('.sheet button:has-text("Save to library")'); await sleep(300); await gm.click('text=Done');
+  await gm.click('.sheet button:has-text("Save to library")'); await sleep(300); await gm.click('.sheet button:has-text("Close")');
   await gm.click('#tabs button[data-tab=vault]'); await sleep(300);
   let v = await gm.textContent('#vaultPane'); if (!/Innkeeper Bram/.test(v) || !/Rowan Thistle/.test(v)) throw new Error('library missing saves: ' + v.slice(0, 300));
   // export and re-import round trip

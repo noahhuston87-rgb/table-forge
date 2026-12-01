@@ -43,7 +43,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await pl.click('text=+ New character'); await pl.waitForSelector('.sheet'); await sleep(300);
   await pl.fill('.abil .as >> nth=0', '20'); await pl.press('.abil .as >> nth=0', 'Tab'); await sleep(500);
   await pl.click('.sheettabs button:has-text("Attacks")'); await pl.click('text=+ Melee weapon'); await sleep(500);
-  await pl.click('text=Done'); await sleep(300);
+  await pl.click('.sheet button:has-text("Close")'); await sleep(300);
   await pl.click('#sheetsPane .item >> text=Place'); await sleep(500);
   // DM moves the goblin next to the player's token via the map data, then the player targets & attacks it
   const ok = await gm.evaluate(() => true);

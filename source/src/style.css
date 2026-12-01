@@ -705,3 +705,13 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .vault-item .avatar{ width:44px;height:44px;flex:none }
 #tabs button[data-tab=vault]{ white-space:nowrap }
 .vault-item{ flex-wrap:wrap } .vault-item > .grow{ flex:1 1 160px } .vault-item button{ padding:3px 8px }
+
+/* sheet edit mode */
+.modal .editbtn{ position:absolute;top:12px;right:56px;z-index:2 }
+.modal.editing{ box-shadow:0 0 0 3px var(--s),0 0 30px var(--glow) }
+.modal.editing h2::after{ content:'  ✏ EDITING';font-size:.7em;color:var(--s);letter-spacing:.1em }
+.modal:not(.editing) .sheet input:disabled,.modal:not(.editing) .sheet select:disabled,.modal:not(.editing) .sheet textarea:disabled{ opacity:1;color:var(--text);border-color:transparent;background:transparent;cursor:default;-webkit-text-fill-color:var(--text) }
+.modal:not(.editing) .sheet select:disabled{ appearance:none;-webkit-appearance:none }
+.skills5.editing{ grid-template-columns:1fr }
+.sk5.ed input.n{ flex:1;min-width:0;padding:2px 4px } .sk5.ed select.s{ width:64px;padding:1px 2px;font-size:.75rem }
+.modal:not(.editing) .sheet input::placeholder,.modal:not(.editing) .sheet textarea::placeholder{ color:transparent }

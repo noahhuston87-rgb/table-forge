@@ -96,4 +96,16 @@ t('maps: cell width, scale and token rescaling', () => {
   run({ type: 'map.update', id: m.id, patch: { w: 25 * 140, h: 20 * 140, grid: { size: 140 }, scaleTokens: 2 } });
   assert.deepStrictEqual([a.x, a.y, b.x], [280, 140, 840]); assert.strictEqual(T.tokenDistance(m, a, b), 40); assert.strictEqual(m.w, 3500);
 });
+t('skills: choose the ability, rename, hide and add custom skills', () => {
+  const s = T.sanitizeSheet(Object.assign(T.blankSheet('p'), { skillAbil: { athletics: 'DEX', bogus: 'STR' }, skillNames: { arcana: 'Magic Lore' }, skillHidden: ['animal', 'nope'], customSkills: [{ name: 'Piloting', abil: 'DEX' }], skills: { athletics: 1 } }));
+  s.abil.DEX.score = 16; const ck = s.customSkills[0].key; s.skills[ck] = 2; const k = T.sanitizeSheet(s);
+  assert.strictEqual(T.skillsOf(k).length, 18); assert.ok(!T.findSkill(k, 'animal')); assert.strictEqual(T.findSkill(k, 'arcana')[1], 'Magic Lore');
+  assert.strictEqual(T.skillBonus(k, 'athletics', '2024'), 5); assert.strictEqual(T.skillBonus(k, ck, '2024'), 7); assert.deepStrictEqual(Object.keys(k.skillAbil), ['athletics']);
+});
+t('initiative: higher total first, then higher Dexterity score', () => {
+  const g = T.upgrade(T.newCampaign('t', 'dm', 'DM')); const gm = { id: 'dm', isGM: true };
+  for (const [id, dex] of [['a', 12], ['b', 18], ['c', 8]]) { const sh = T.blankSheet('dm'); sh.id = id; sh.name = id; sh.abil.DEX.score = dex; g.sheets[id] = sh; }
+  for (const [id, f] of [['a', '10'], ['b', '10'], ['c', '15']]) T.handleRequest(g, { type: 'roll', formula: f, init: { name: id, sheetId: id } }, gm).ops.forEach(o => T.apply(g, o));
+  assert.deepStrictEqual(g.init.list.map(e => e.name), ['c', 'b', 'a']);
+});
 console.log(n + ' tests passed');

@@ -53,9 +53,17 @@
     return { lv, d20: 0, checkDis: lv >= 1, speedHalf: lv >= 2, attackDis: lv >= 3, saveDis: lv >= 3, hpHalf: lv >= 4, speedZero: lv >= 5, dead: lv >= 6, text: fx.slice(1, lv + 1).join(', ') };
   }
   function saveBonus(sh, a, ed) { const v = sh.abil && sh.abil[a]; return abilMod(sh, a) + (v && v.save ? profBonus(sh) : 0) + (Number(v && v.saveBonus) || 0) + exhaustion(sh, ed).d20; }
+  // the character's own skill list: the 18 standard skills (renamed, re-assigned to another ability, or hidden as the sheet says) plus custom skills
+  function skillsOf(sh) {
+    const names = sh.skillNames || {}, ab = sh.skillAbil || {}, hidden = sh.skillHidden || [];
+    const out = SKILLS.filter(([k]) => !hidden.includes(k)).map(([k, n, a]) => [k, names[k] || n, ABILS.includes(ab[k]) ? ab[k] : a, false]);
+    for (const c of (sh.customSkills || [])) out.push([c.key, c.name, ABILS.includes(c.abil) ? c.abil : 'INT', true]);
+    return out;
+  }
+  function findSkill(sh, key) { return skillsOf(sh).find(s => s[0] === key) || null; }
   function skillRank(sh, key) { return clamp((sh.skills && sh.skills[key]) || 0, 0, 2); } // 0 none, 1 proficient, 2 expertise
   function skillBonus(sh, key, ed) {
-    const sk = SKILLS.find(s => s[0] === key); if (!sk) return 0;
+    const sk = findSkill(sh, key); if (!sk) return 0;
     const r = skillRank(sh, key), pb = profBonus(sh);
     const extra = (sh.skillBonus && Number(sh.skillBonus[key])) || 0;
     return abilMod(sh, sk[2]) + (r === 2 ? pb * 2 : r === 1 ? pb : (sh.jack ? Math.floor(pb / 2) : 0)) + extra + exhaustion(sh, ed).d20;
@@ -105,7 +113,7 @@
     return {
       id: uid(), ownerId: ownerId || null, kind: kind || (ownerId ? 'pc' : 'npc'), name: 'New Character', portrait: '',
       species: '', cls: '', subclass: '', level: 1, background: '', alignment: '', xp: 0, cr: '', size: 'Medium', ctype: '',
-      abil, skills: {}, skillBonus: {}, jack: false, profOverride: null, initExtra: 0,
+      abil, skills: {}, skillBonus: {}, customSkills: [], skillNames: {}, skillAbil: {}, skillHidden: [], jack: false, profOverride: null, initExtra: 0,
       ac: 10, speed: 30, speedText: '', hp: { max: 10, cur: 10, temp: 0 }, hitDice: '1d8', hitDiceLeft: 1, deathSaves: { s: 0, f: 0 }, exhaustion: 0, inspiration: false, dead: false,
       resist: '', immune: '', vuln: '', condImmune: '', senses: '', languages: '', profsText: '',
       attacks: [], spellcasting: { ability: '', slots: blankSlots(), pact: { max: 0, used: 0, level: 1 } }, spells: [],
@@ -181,6 +189,8 @@
   // d20 formula with advantage / disadvantage
   function d20(adv) { return adv > 0 ? '2d20kh1' : adv < 0 ? '2d20kl1' : '1d20'; }
 
+  // initiative order: the higher total goes first; on a tie the higher Dexterity score goes first
+  function initOrder(a, b) { return (b.value - a.value) || ((b.dex ?? 10) - (a.dex ?? 10)); }
   // ---------- state ----------
   function newCampaign(name, gmId, gmName, edition) {
     return {
@@ -281,7 +291,11 @@
     const ds = s.deathSaves || {}; out.deathSaves = { s: clamp(ds.s, 0, 3), f: clamp(ds.f, 0, 3) };
     for (const a of ABILS) { const v = (s.abil && s.abil[a]) || {}; out.abil[a] = { score: clamp(v.score === undefined ? 10 : v.score, 0, 40), save: !!v.save, saveBonus: clamp(v.saveBonus, -20, 20) }; }
     out.skills = {}; out.skillBonus = {};
-    for (const [k] of SKILLS) { const r = s.skills && s.skills[k]; if (r) out.skills[k] = clamp(r, 0, 2); const xb = s.skillBonus && s.skillBonus[k]; if (xb) out.skillBonus[k] = clamp(xb, -20, 20); }
+    out.customSkills = (Array.isArray(s.customSkills) ? s.customSkills : []).slice(0, 40).map(c => ({ key: /^c_[\w]{2,20}$/.test(String(c.key || '')) ? String(c.key) : 'c_' + uid(8), name: t(c.name, 40) || 'New skill', abil: ABILS.includes(c.abil) ? c.abil : 'INT' }));
+    out.skillNames = {}; out.skillAbil = {};
+    for (const [k] of SKILLS) { const n = s.skillNames && t(s.skillNames[k], 40).trim(); if (n) out.skillNames[k] = n; const a = s.skillAbil && s.skillAbil[k]; if (ABILS.includes(a)) out.skillAbil[k] = a; }
+    out.skillHidden = (Array.isArray(s.skillHidden) ? s.skillHidden : []).filter(k => SKILLS.some(x => x[0] === k));
+    for (const [k] of out.customSkills.map(c => [c.key]).concat(SKILLS)) { const r = s.skills && s.skills[k]; if (r) out.skills[k] = clamp(r, 0, 2); const xb = s.skillBonus && s.skillBonus[k]; if (xb) out.skillBonus[k] = clamp(xb, -20, 20); }
     out.attacks = (Array.isArray(s.attacks) ? s.attacks : []).slice(0, 80).map(a => {
       const o = { name: t(a.name, 80) || 'Attack', ability: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA', 'finesse', 'spell', 'none'].includes(a.ability) ? a.ability : 'STR', prof: a.prof !== false,
         bonus: clamp(a.bonus, -20, 30), damage: t(a.damage, 60), type: t(a.type, 30), range: t(a.range, 30), mastery: t(a.mastery, 20), notes: t(a.notes, 500), addMod: a.addMod !== false,
@@ -485,8 +499,10 @@
           upgrade(state); const init = clone(state.init);
           const key = req.init.sheetId || req.init.name;
           init.list = init.list.filter(e => (e.sheetId || e.name) !== key);
-          init.list.push({ id: uid(), name: str(req.init.name, 60), value: r.total, sheetId: req.init.sheetId || null, dex: clamp(req.init.dex || 0, -10, 20) });
-          init.list.sort((a, b) => (b.value - a.value) || ((b.dex || 0) - (a.dex || 0)));
+          const ish = req.init.sheetId && state.sheets[req.init.sheetId];
+          const dexScore = ish ? abilScore(ish, 'DEX') : clamp(req.init.dexScore || 10, 0, 40);
+          init.list.push({ id: uid(), name: str(req.init.name, 60), value: r.total, sheetId: req.init.sheetId || null, dex: dexScore });
+          init.list.sort(initOrder);
           out.ops.push({ type: 'init.set', init });
         }
         return out;
@@ -617,7 +633,8 @@
       case 'init.set': {
         if (!isGM) return deny();
         upgrade(state);
-        const i = req.init || {}; const list = (Array.isArray(i.list) ? i.list : []).slice(0, 60).map(e => ({ id: str(e.id || uid(), 20), name: str(e.name, 60), value: clamp(e.value, -99, 999), sheetId: e.sheetId || null, dex: clamp(e.dex || 0, -10, 20) }));
+        const i = req.init || {}; const list = (Array.isArray(i.list) ? i.list : []).slice(0, 60).map(e => ({ id: str(e.id || uid(), 20), name: str(e.name, 60), value: clamp(e.value, -99, 999), sheetId: e.sheetId || null, dex: clamp(e.dex === undefined ? 10 : e.dex, 0, 40) }));
+        if (i.sort) list.sort(initOrder);
         const rules = i.rules ? { limit: i.rules.limit !== false, turnOnly: !!i.rules.turnOnly } : state.init.rules;
         let round = clamp(state.init.round || 1, 1, 9999), moved = clone(state.init.moved) || {};
         if (req.newRound) { round += 1; moved = {}; }
@@ -949,7 +966,7 @@
   }
 
   root.TF = { uid, code, clone, roll, rollToText, critDice, d20, EDITIONS, ABILS, ABIL_NAMES, SKILLS, CLASSES, HIT_DIE, CASTER, DAMAGE_TYPES, MASTERY, SLOTS, XP_LEVELS,
-    mod, crNum, profBonus, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
+    mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
     blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };

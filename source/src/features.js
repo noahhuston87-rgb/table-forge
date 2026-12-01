@@ -576,7 +576,7 @@
       if (up === 'DC' || up === 'SPELLDC') return N.spellDC(sh) || 0;
       if (up === 'INIT') return N.initBonus(sh, E);
       if (up === 'AC') return sh.ac || 0;
-      const sk = N.SKILLS.find(k => k[1].toLowerCase() === n.toLowerCase() || k[0] === n.toLowerCase()) || N.SKILLS.find(k => k[1].toLowerCase().startsWith(n.toLowerCase()));
+      const SK = N.skillsOf(sh); const sk = SK.find(k => k[1].toLowerCase() === n.toLowerCase() || k[0] === n.toLowerCase()) || SK.find(k => k[1].toLowerCase().startsWith(n.toLowerCase()));
       if (sk) return N.skillBonus(sh, sk[0], E);
       bad = n; return 0;
     };
@@ -1617,7 +1617,7 @@
     const box = el('div', { class: 'brew statblock' });
     const ab = N.ABILS.map(a => '<td>' + N.abilScore(s, a) + ' (' + sign(N.abilMod(s, a)) + ')</td>').join('');
     const saves = N.ABILS.filter(a => s.abil[a].save).map(a => a + ' ' + sign(N.saveBonus(s, a, E))).join(', ');
-    const skills = N.SKILLS.filter(k => s.skills[k[0]]).map(k => k[1] + ' ' + sign(N.skillBonus(s, k[0], E))).join(', ');
+    const skills = N.skillsOf(s).filter(k => s.skills[k[0]]).map(k => k[1] + ' ' + sign(N.skillBonus(s, k[0], E))).join(', ');
     const line = (k, v) => v ? '<p><b>' + N.esc(k) + '</b> ' + N.esc(v) + '</p>' : '';
     box.innerHTML = '<p><i>' + N.esc(s.ctype || s.size) + '</i></p><hr>' + line('Armor Class', String(s.ac)) + line('Hit Points', s.hp.max + (s.hitDice ? ' (' + s.hitDice + ')' : '')) + line('Speed', s.speedText || s.speed + ' ft.') + '<hr>' +
       '<table><tr>' + N.ABILS.map(a => '<th>' + a + '</th>').join('') + '</tr><tr>' + ab + '</tr></table><hr>' + line('Saving Throws', saves) + line('Skills', skills) + line('Damage Resistances', s.resist) + line('Damage Immunities', s.immune) + line('Damage Vulnerabilities', s.vuln) +
