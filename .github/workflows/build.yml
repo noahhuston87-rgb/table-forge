@@ -104,12 +104,19 @@ jobs:
 
   release:
     needs: [rust-app, linux-app]
+    # publish even if one installer couldn't be built (e.g. GitHub had no Mac machine free); the Windows one must be there
+    if: ${{ !cancelled() && needs.linux-app.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
+      - name: Check the installers
+        run: |
+          ls -la out
+          ls out/*.exe >/dev/null 2>&1 || { echo "The Windows installer is missing, so nothing is published"; exit 1; }
+          ls out/*.dmg >/dev/null 2>&1 || echo "::warning::No Mac installer this time (GitHub had no Mac machine free). Mac users keep the previous version until the next build."
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
