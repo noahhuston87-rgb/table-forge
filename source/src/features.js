@@ -1348,7 +1348,7 @@
     if (!place) return;
     if (!activeMap()) return toast('There is no map up yet, so it was only added to Sheets', true);
     // the DM's app keeps our id; a player's sheet gets a new id from the DM, so wait for it to arrive
-    const doPlace = sid => placeToken(Object.assign({ name: sh.name, color: (it.look && it.look.color) || (isGM() ? '#b33a3a' : playerColor(me.id)), sheetId: sid, size: (it.look && it.look.size) || sizeSquares(sh.size), img: (it.look && it.look.img) || sh.portrait || '' }, it.look ? { faces: it.look.faces, rot: it.look.rot, flip: it.look.flip } : {}));
+    const doPlace = sid => placeSheetToken(S.sheets[sid] || Object.assign({}, sh, { id: sid }), Object.assign({ color: (it.look && it.look.color) || (isGM() ? '#b33a3a' : playerColor(me.id)), size: (it.look && it.look.size) || sizeSquares(sh.size), img: (it.look && it.look.img) || sh.portrait || '' }, it.look ? { faces: it.look.faces, rot: it.look.rot, flip: it.look.flip } : {}));
     if (isGM()) return setTimeout(() => doPlace(id), 40);
     let tries = 0; const wait = () => { const f = Object.values(S.sheets).filter(x => x.ownerId === me.id && x.name === sh.name).sort((a, b) => b.updatedAt - a.updatedAt)[0]; if (f) doPlace(f.id); else if (tries++ < 20) setTimeout(wait, 250); }; setTimeout(wait, 250);
   }
@@ -1360,7 +1360,7 @@
       for (const f of inp.files) {
         try {
           const o = JSON.parse(await f.text());
-          const items = o.type === 'tf-vault' ? o.items : o.type === 'tf-character' ? [{ kind: o.sheet.kind === 'pc' ? 'character' : 'npc', name: o.sheet.name, sheet: o.sheet }] : (() => { const sh = N.importSheet(o); return [{ kind: sh.kind === 'pc' ? 'character' : 'npc', name: sh.name, sheet: sh }]; })();
+          const items = o.type === 'tf-vault' ? o.items : o.type === 'tf-character' ? [{ kind: o.sheet.kind === 'pc' ? 'character' : 'npc', name: o.sheet.name, sheet: o.sheet }] : N.importSheets(o).map(sh => ({ kind: sh.kind === 'pc' ? 'character' : 'npc', name: sh.name, sheet: sh }));
           for (const x of items || []) {
             if (!x || !['character', 'npc', 'token'].includes(x.kind)) continue;
             const it = { id: N.uid(), kind: x.kind, name: String(x.name || 'Item').slice(0, 80), folder: String(x.folder || vaultFolder || '').slice(0, 60), savedAt: Date.now() };
@@ -1384,6 +1384,7 @@
       el('label', { class: 'row', style: 'font-size:.8rem;margin-bottom:6px' }, el('input', { type: 'checkbox', checked: autoKeepOn(), onchange: e => { LS.set('tf-auto-keep', e.target.checked); if (e.target.checked) autoKeepAll(); } }), 'Keep a copy of my characters here automatically (in a folder named after the game)'),
       el('details', { style: 'font-size:.78rem;margin-bottom:8px' }, el('summary', { class: 'dim', text: 'What is stored where?' }), el('div', { class: 'dim', style: 'line-height:1.5;padding:4px 0', text: (isGM() ? 'You are the DM: ' : '') + 'The game itself (maps, tokens, every character, journal, music, homebrew, chat) is stored only on the DM\'s computer. Players\' apps only hold it while they are playing. A player\'s computer keeps just: the list of games they joined, their private notepad, the places they have seen in fog, their settings and look, the core rules and books they added, and this Library (their own characters and tokens).' })));
     const q = el('input', { class: 'grow', placeholder: 'Search your library', value: vaultQ, oninput: e => { vaultQ = e.target.value; drawList(); } });
+    box.append(el('button', { class: 'pink', style: 'width:100%;margin-bottom:6px', text: '🪙 Make a new token…', title: 'Make a token picture and keep it here', onclick: () => openTokenMaker(url => { const nm = prompt('Name for this token', 'Token') || 'Token'; vaultPut({ id: N.uid(), kind: 'token', name: nm.slice(0, 60), folder: vaultFolder || '', look: { img: url, color: '#b33a3a', size: 1, faces: [], rot: 0, flip: false, name: nm.slice(0, 60) }, savedAt: Date.now() }).then(() => toast('📦 Token saved to your library')); }, { keep: false, saveLabel: '✓ Save to my library' }) }));
     box.append(el('div', { class: 'row' }, q, el('button', { class: 'small', text: '⇩ Import', title: 'Load a library file, or a character file', onclick: vaultImport }), el('button', { class: 'small ghost', text: '⇧ Export', title: 'Save your whole library (or this folder) as a file: move it to another computer or share it', onclick: () => { const items = all.filter(x => !vaultFolder || x.folder === vaultFolder); if (!items.length) return toast('Nothing to export yet', true); vaultDownload(items, 'table-forge-library' + (vaultFolder ? '-' + vaultFolder.replace(/[^\w-]+/g, '_') : '') + '.json'); } })),
       el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...VAULT_KINDS.map(([k, l]) => el('button', { class: 'small' + (vaultKind === k ? ' primary' : ' ghost'), text: l + ' (' + (k === 'all' ? all.length : all.filter(x => x.kind === k).length) + ')', onclick: () => { vaultKind = k; LS.set('tf-vault-kind', k); renderVault(); } }))),
       el('div', { class: 'row' }, el('span', { class: 'dim', text: 'Folder' }), el('select', { class: 'grow', onchange: e => { vaultFolder = e.target.value; LS.set('tf-vault-folder', vaultFolder); renderVault(); } }, el('option', { value: '', text: 'All folders' }), ...folders.map(f => el('option', { value: f, text: f, selected: vaultFolder === f }))),
@@ -1788,80 +1789,239 @@
     draw();
   }
 
-  // ================= TOKEN MAKER (TokenStamp-style) =================
+  // ================= TOKEN MAKER =================
+  // Opens on top of whatever window is open (a character sheet stays open underneath).
+  // opts: { src, name, saveLabel, keep (offer "also keep in my library") }
+  const TM_SHAPES = [['circle', '●', 'Circle'], ['rounded', '▢', 'Rounded square'], ['square', '■', 'Square'], ['hex', '⬢', 'Hexagon'], ['octagon', '⯃', 'Octagon'], ['diamond', '◆', 'Diamond'], ['shield', '⛉', 'Shield']];
+  const TM_RINGS = [['none', 'No ring'], ['thin', 'Thin'], ['solid', 'Solid'], ['double', 'Double'], ['glow', 'Glow'], ['metal', 'Metal'], ['bevel', 'Carved'], ['dashed', 'Dashed'],
+    ['dotted', 'Dotted'], ['beads', 'Beads'], ['rope', 'Rope'], ['runes', 'Runes'], ['brackets', 'Brackets'], ['tech', 'Tech'], ['vine', 'Vine & leaves'], ['spikes', 'Spikes']];
+  const TM_SWATCHES = [['#3fbf5f', 'Ally (green)'], ['#d63031', 'Enemy (red)'], ['#e6b422', 'Neutral (gold)'], ['#9b4dff', 'Boss (purple)'], ['#2f80ed', 'Blue'], ['#05d9e8', 'Cyan'], ['#ff2a6d', 'Pink'],
+    ['#d4af37', 'Gold'], ['#c0c0c0', 'Silver'], ['#b87333', 'Bronze'], ['#6b4423', 'Wood'], ['#7d7d7d', 'Stone'], ['#ffffff', 'White'], ['#111111', 'Black']];
+  const TM_PRESETS = [
+    ['Hero', { shape: 'circle', ring: 'metal', color: '#d4af37', color2: '#7a5a00', width: 12, bgMode: 'blur' }],
+    ['Monster', { shape: 'circle', ring: 'spikes', color: '#d63031', color2: '#3a0a0a', width: 10, bgMode: 'blur' }],
+    ['Boss', { shape: 'hex', ring: 'runes', color: '#9b4dff', color2: '#e6b422', width: 14, bgMode: 'blur' }],
+    ['Townsfolk', { shape: 'circle', ring: 'bevel', color: '#6b4423', color2: '#c8a165', width: 12, bgMode: 'blur' }],
+    ['Cottage', { shape: 'circle', ring: 'vine', color: '#6a8f4e', color2: '#e8a0b4', width: 9, bgMode: 'color', bg: '#f3ead7' }],
+    ['Neon', { shape: 'circle', ring: 'glow', color: '#05d9e8', color2: '#ff2a6d', width: 9, bgMode: 'color', bg: '#0b0f1a' }],
+    ['Object', { shape: 'square', ring: 'thin', color: '#c0c0c0', color2: '#555555', width: 6, bgMode: 'none' }]];
+  const tmShade = (hex, f) => { const n = parseInt(String(hex).slice(1), 16); if (!isFinite(n)) return hex; let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    if (f > 0) { r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f; } else { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
+    return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''); };
+  // the token's outline as points (circle: many points), radius r around (cx, cy)
+  function tmOutline(shape, cx, cy, r) {
+    const poly = (n, off) => Array.from({ length: n }, (_, i) => { const a = off + i * Math.PI * 2 / n; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
+    if (shape === 'hex') return poly(6, Math.PI / 6);
+    if (shape === 'octagon') return poly(8, Math.PI / 8).map(([x, y]) => [cx + (x - cx) * 1.03, cy + (y - cy) * 1.03]);
+    if (shape === 'diamond') return poly(4, -Math.PI / 2);
+    if (shape === 'square') return [[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]];
+    if (shape === 'rounded' || shape === 'shield') {
+      const pts = []; const k = shape === 'rounded' ? r * 0.32 : r * 0.18;
+      const corner = (x, y, a0) => { for (let i = 0; i <= 8; i++) { const a = a0 + i * Math.PI / 16; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); } };
+      corner(cx + r - k, cy - r + k, -Math.PI / 2); // top right
+      if (shape === 'rounded') { corner(cx + r - k, cy + r - k, 0); corner(cx - r + k, cy + r - k, Math.PI / 2); }
+      else { for (let i = 1; i <= 12; i++) { const t = i / 12; pts.push([cx + r * (1 - t) * (1 - t * 0.15), cy + r * 0.15 + (r * 0.85) * Math.sin(t * Math.PI / 2)]); } for (let i = 11; i >= 0; i--) { const t = i / 12; pts.push([cx - r * (1 - t) * (1 - t * 0.15), cy + r * 0.15 + (r * 0.85) * Math.sin(t * Math.PI / 2)]); } }
+      corner(cx - r + k, cy - r + k, Math.PI); return pts;
+    }
+    return poly(120, 0);
+  }
+  function tmPath(c, pts) { c.beginPath(); pts.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y)); c.closePath(); }
+  // evenly spaced spots along the outline: { x, y, a (direction of the edge), nx, ny (outward) }
+  function tmAlong(pts, count, cx, cy) {
+    const segs = []; let total = 0;
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); segs.push([a, b, L]); total += L; }
+    const out = []; let si = 0, acc = 0;
+    for (let k = 0; k < count; k++) {
+      const d = (k + 0.5) * total / count; while (si < segs.length - 1 && acc + segs[si][2] < d) { acc += segs[si][2]; si++; }
+      const [a, b, L] = segs[si]; const t = L ? (d - acc) / L : 0; const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); let nx = Math.sin(ang), ny = -Math.cos(ang); if ((x - cx) * nx + (y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      out.push({ x, y, a: ang, nx, ny });
+    }
+    return out;
+  }
+  // draw a whole token onto canvas context c of size S from state st (picture, framing and style)
+  function tmRender(c, S, st, opt) {
+    opt = opt || {}; const k = S / 400, cx = S / 2, cy = S / 2;
+    const ring = st.ring, bw = ring === 'none' ? 0 : st.width * k;
+    const pad = (ring === 'glow' ? 12 : ring === 'spikes' ? 4 + bw * 1.1 : ring === 'vine' ? 6 + bw * 0.9 : 3) * (ring === 'spikes' || ring === 'vine' ? 1 : k);
+    const r = S / 2 - bw / 2 - pad;
+    const pts = tmOutline(st.shape, cx, cy, r);
+    c.clearRect(0, 0, S, S);
+    // background + picture, clipped to the shape
+    c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; tmPath(c, pts); c.clip();
+    if (st.bgMode === 'color' || (!st.img && st.bgMode !== 'none')) { c.fillStyle = st.bg; c.fillRect(0, 0, S, S); }
+    else if (st.bgMode === 'gradient') { const gr = c.createRadialGradient(cx, cy * 0.8, r * 0.1, cx, cy, r * 1.1); gr.addColorStop(0, tmShade(st.bg, 0.35)); gr.addColorStop(1, st.bg); c.fillStyle = gr; c.fillRect(0, 0, S, S); }
+    const im = st.img;
+    if (im) {
+      const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+      if (st.bgMode === 'blur') { const cover = Math.max(2 * r / iw, 2 * r / ih) * 1.15; c.save(); try { c.filter = 'blur(' + Math.round(8 * k) + 'px) brightness(0.7)'; } catch (e) { } c.drawImage(im, cx - iw * cover / 2, cy - ih * cover / 2, iw * cover, ih * cover); c.restore(); }
+      c.save(); c.translate(cx + st.x * k, cy + st.y * k); c.rotate(st.rot * Math.PI / 180); if (st.flip) c.scale(-1, 1);
+      const base = Math.max(2 * r / iw, 2 * r / ih) * st.z; c.drawImage(im, -iw * base / 2, -ih * base / 2, iw * base, ih * base); c.restore();
+    }
+    if (st.inner && bw) { const gr = c.createRadialGradient(cx, cy, r * 0.7, cx, cy, r); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.55)'); c.fillStyle = gr; c.fillRect(0, 0, S, S); }
+    c.restore();
+    // the ring
+    const col = st.color, col2 = st.color2;
+    const stroke = (w, style, dash) => { c.lineWidth = w; c.strokeStyle = style; c.setLineDash(dash || []); tmPath(c, pts); c.stroke(); c.setLineDash([]); };
+    const inset = d => tmOutline(st.shape, cx, cy, r - d);
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    switch (ring) {
+      case 'thin': stroke(Math.max(1.5, bw * 0.45), col); break;
+      case 'solid': stroke(bw, col); stroke(Math.max(1, k), 'rgba(0,0,0,.45)'); break;
+      case 'double': stroke(bw, col); c.lineWidth = Math.max(1, bw * 0.4); c.strokeStyle = col2; tmPath(c, inset(bw * 1.05)); c.stroke(); break;
+      case 'glow': c.shadowColor = col; c.shadowBlur = 16 * k; stroke(bw, col); c.shadowBlur = 0; stroke(Math.max(1, bw * 0.3), '#ffffffcc'); break;
+      case 'metal': { const gr = c.createLinearGradient(0, 0, S, S); gr.addColorStop(0, tmShade(col, 0.6)); gr.addColorStop(0.35, col); gr.addColorStop(0.55, tmShade(col, -0.45)); gr.addColorStop(0.75, tmShade(col, 0.3)); gr.addColorStop(1, tmShade(col, -0.3));
+        stroke(bw, gr); c.lineWidth = Math.max(1, k * 1.2); c.strokeStyle = tmShade(col, -0.6); tmPath(c, tmOutline(st.shape, cx, cy, r + bw / 2)); c.stroke(); tmPath(c, inset(bw / 2)); c.stroke(); break; }
+      case 'bevel': stroke(bw, col); c.lineWidth = Math.max(1, bw * 0.22); c.strokeStyle = tmShade(col, 0.35); tmPath(c, tmOutline(st.shape, cx, cy, r + bw * 0.32)); c.stroke(); c.strokeStyle = tmShade(col, -0.5); tmPath(c, inset(bw * 0.32)); c.stroke();
+        c.lineWidth = Math.max(1, k); c.strokeStyle = col2; c.setLineDash([bw * 1.8, bw * 2.6]); tmPath(c, pts); c.stroke(); c.setLineDash([]); break;
+      case 'dashed': stroke(bw * 0.35, tmShade(col, -0.5)); stroke(bw, col, [bw * 1.6, bw * 0.9]); break;
+      case 'dotted': stroke(Math.max(1, bw * 0.25), col); for (const p of tmAlong(pts, Math.round(r * 2 * Math.PI / (bw * 2.2 + 1)), cx, cy)) { c.beginPath(); c.arc(p.x, p.y, bw * 0.42, 0, Math.PI * 2); c.fillStyle = col; c.fill(); } break;
+      case 'beads': stroke(bw * 0.3, tmShade(col, -0.5)); tmAlong(pts, Math.max(8, Math.round(r * 2 * Math.PI / (bw * 1.35 + 1))), cx, cy).forEach((p, i) => { c.beginPath(); c.arc(p.x, p.y, bw * 0.58, 0, Math.PI * 2); const gr = c.createRadialGradient(p.x - bw * 0.2, p.y - bw * 0.2, 0, p.x, p.y, bw * 0.6); const b = i % 2 ? col2 : col; gr.addColorStop(0, tmShade(b, 0.6)); gr.addColorStop(1, b); c.fillStyle = gr; c.fill(); }); break;
+      case 'rope': stroke(bw, tmShade(col, -0.35)); c.lineWidth = bw * 0.5; c.strokeStyle = tmShade(col, 0.25); for (const p of tmAlong(pts, Math.round(r * 2 * Math.PI / (bw * 0.9 + 1)), cx, cy)) { c.beginPath(); const dx = Math.cos(p.a + 0.9) * bw * 0.45, dy = Math.sin(p.a + 0.9) * bw * 0.45; c.moveTo(p.x - dx, p.y - dy); c.lineTo(p.x + dx, p.y + dy); c.stroke(); } break;
+      case 'runes': { stroke(bw, tmShade(col, -0.55)); c.lineWidth = Math.max(1, k * 1.2); c.strokeStyle = col; tmPath(c, tmOutline(st.shape, cx, cy, r + bw * 0.45)); c.stroke(); tmPath(c, inset(bw * 0.45)); c.stroke();
+        c.strokeStyle = col2; c.lineWidth = Math.max(1, bw * 0.13); const h = bw * 0.3; let seed = 7;
+        for (const p of tmAlong(pts, Math.max(10, Math.round(r * 2 * Math.PI / (bw * 1.3 + 2))), cx, cy)) { seed = (seed * 9301 + 49297) % 233280; const v = seed % 5; c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.beginPath();
+          if (v === 0) { c.moveTo(-h * 0.6, -h); c.lineTo(-h * 0.6, h); c.moveTo(-h * 0.6, 0); c.lineTo(h * 0.6, -h); } else if (v === 1) { c.moveTo(0, -h); c.lineTo(0, h); c.moveTo(-h * 0.6, -h * 0.3); c.lineTo(h * 0.6, h * 0.3); }
+          else if (v === 2) { c.moveTo(-h * 0.6, h); c.lineTo(0, -h); c.lineTo(h * 0.6, h); } else if (v === 3) { c.moveTo(-h * 0.5, -h); c.lineTo(h * 0.5, 0); c.lineTo(-h * 0.5, h); } else { c.moveTo(0, -h); c.lineTo(0, h); c.moveTo(0, -h * 0.4); c.lineTo(h * 0.6, -h); }
+          c.stroke(); c.restore(); } break; }
+      case 'brackets': { stroke(Math.max(1, bw * 0.3), col); c.lineWidth = bw; c.strokeStyle = col2; c.lineCap = 'butt'; const sp = tmAlong(pts, 96, cx, cy);
+        for (const da of [-3, -1, 1, 3].map(q => q * Math.PI / 4)) { let bi = 0, bd = 9; sp.forEach((p, i) => { let d = Math.abs(Math.atan2(p.y - cy, p.x - cx) - da); d = Math.min(d, Math.PI * 2 - d); if (d < bd) { bd = d; bi = i; } });
+          c.beginPath(); for (let j = -6; j <= 6; j++) { const p = sp[(bi + j + 96) % 96]; c[j === -6 ? 'moveTo' : 'lineTo'](p.x, p.y); } c.stroke(); } break; }
+      case 'tech': stroke(bw, '#000'); stroke(bw, col, [r * 0.42, r * 0.12]); c.lineWidth = Math.max(1, bw * 0.3); c.strokeStyle = col2; tmPath(c, inset(bw * 0.9)); c.stroke(); break;
+      case 'vine': { stroke(bw * 0.45, col); c.lineWidth = Math.max(1, bw * 0.18); c.strokeStyle = tmShade(col, -0.3); c.setLineDash([bw * 1.2, bw * 0.8]); tmPath(c, tmOutline(st.shape, cx, cy, r + bw * 0.25)); c.stroke(); c.setLineDash([]);
+        tmAlong(pts, Math.max(10, Math.round(r * 2 * Math.PI / (bw * 2 + 2))), cx, cy).forEach((p, i) => {
+          if (i % 4 === 0) { c.beginPath(); c.fillStyle = col2; for (let j = 0; j < 5; j++) { const a = j * Math.PI * 2 / 5; c.moveTo(p.x, p.y); c.arc(p.x + Math.cos(a) * bw * 0.35, p.y + Math.sin(a) * bw * 0.35, bw * 0.3, 0, Math.PI * 2); } c.fill(); c.beginPath(); c.fillStyle = '#f7d774'; c.arc(p.x, p.y, bw * 0.15, 0, Math.PI * 2); c.fill(); return; }
+          const side = i % 2 ? 1 : -1; c.save(); c.translate(p.x + p.nx * bw * 0.25 * side, p.y + p.ny * bw * 0.25 * side); c.rotate(p.a + side * 0.7); c.beginPath(); c.ellipse(0, 0, bw * 0.55, bw * 0.24, 0, 0, Math.PI * 2); c.fillStyle = i % 3 ? col : tmShade(col, 0.25); c.fill(); c.restore(); }); break; }
+      case 'spikes': { stroke(bw * 0.6, tmShade(col, -0.4)); c.fillStyle = col; const L = bw * 1.1;
+        for (const p of tmAlong(pts, Math.max(12, Math.round(r * 2 * Math.PI / (bw * 1.6 + 2))), cx, cy)) { const tx = Math.cos(p.a), ty = Math.sin(p.a); c.beginPath(); c.moveTo(p.x - tx * bw * 0.45, p.y - ty * bw * 0.45); c.lineTo(p.x + p.nx * L, p.y + p.ny * L); c.lineTo(p.x + tx * bw * 0.45, p.y + ty * bw * 0.45); c.closePath(); c.fill(); }
+        stroke(bw * 0.5, col); stroke(Math.max(1, k), col2); break; }
+    }
+    c.restore();
+    // name banner and number badge
+    const font = (px, w) => (w || 700) + ' ' + Math.round(px) + 'px ' + (opt.font || 'Georgia,serif');
+    if (st.banner && st.label) {
+      const bh = S * 0.15, by = S * 0.78, bwid = S * 0.86;
+      c.save(); c.fillStyle = st.bannerColor || tmShade(col, -0.35); c.strokeStyle = tmShade(col, 0.3); c.lineWidth = Math.max(1, 2 * k);
+      c.beginPath(); c.moveTo(cx - bwid / 2 - bh * 0.35, by); c.lineTo(cx - bwid / 2, by + bh / 2); c.lineTo(cx - bwid / 2 - bh * 0.35, by + bh); c.lineTo(cx + bwid / 2 + bh * 0.35, by + bh); c.lineTo(cx + bwid / 2, by + bh / 2); c.lineTo(cx + bwid / 2 + bh * 0.35, by); c.closePath(); c.fill(); c.stroke();
+      let fs = bh * 0.62; c.font = font(fs); while (fs > 6 && c.measureText(st.label).width > bwid * 0.92) { fs -= 1; c.font = font(fs); }
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#000'; c.shadowBlur = 3 * k; c.fillText(st.label, cx, by + bh / 2 + k); c.restore();
+    }
+    if (st.number) {
+      const br = S * 0.12, bx = S - br - 4 * k, byy = br + 4 * k;
+      c.save(); c.beginPath(); c.arc(bx, byy, br, 0, Math.PI * 2); c.fillStyle = st.numberColor || '#111'; c.fill(); c.lineWidth = Math.max(1, 3 * k); c.strokeStyle = col; c.stroke();
+      c.fillStyle = '#fff'; c.font = font(br * (String(st.number).length > 2 ? 0.85 : 1.15)); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(st.number), bx, byy + k); c.restore();
+    }
+  }
   function openTokenMaker(onDone, opts) {
     opts = opts || {};
-    const OUT = 320, P = 400; // saved size, preview size
-    const m = modal('🪙 Token maker', true);
-    const cv2 = el('canvas', { width: P, height: P, class: 'tm-canvas', title: 'Drag to move the picture, scroll (or pinch) to zoom' });
-    const g = cv2.getContext('2d');
-    const st = Object.assign({ img: null, x: 0, y: 0, z: 1, rot: 0, shape: 'circle', border: 'neon', color: LS.get('tf-tm-color', '#05d9e8'), color2: LS.get('tf-tm-color2', '#ff2a6d'), width: 10, bg: '#0b0f1a' }, LS.get('tf-tm', {}), { img: null });
-    const SHAPES = [['circle', '● Circle'], ['square', '■ Square'], ['hex', '⬢ Hex']];
-    const BORDERS = [['neon', 'Neon glow'], ['solid', 'Solid'], ['double', 'Double ring'], ['tech', 'Tech segments'], ['notch', 'Corner brackets'], ['none', 'No border']];
-    function path(c, cx, cy, r) {
-      c.beginPath();
-      if (st.shape === 'circle') c.arc(cx, cy, r, 0, Math.PI * 2);
-      else if (st.shape === 'square') { const k = r * 0.12; c.roundRect ? c.roundRect(cx - r, cy - r, 2 * r, 2 * r, k) : c.rect(cx - r, cy - r, 2 * r, 2 * r); }
-      else { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; c[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); } c.closePath(); }
-    }
-    function render(c, S2) {
-      const k = S2 / P, cx = S2 / 2, cy = S2 / 2, bw = st.border === 'none' ? 0 : st.width * k, r = S2 / 2 - bw / 2 - (st.border === 'neon' ? 10 * k : 2 * k);
-      c.clearRect(0, 0, S2, S2);
-      c.save(); path(c, cx, cy, r); c.fillStyle = st.bg; c.fill(); c.clip();
-      if (st.img) { c.translate(cx + st.x * k, cy + st.y * k); c.rotate(st.rot * Math.PI / 180); const base = Math.max((2 * r) / st.img.naturalWidth, (2 * r) / st.img.naturalHeight) * st.z; c.drawImage(st.img, -st.img.naturalWidth * base / 2, -st.img.naturalHeight * base / 2, st.img.naturalWidth * base, st.img.naturalHeight * base); }
-      c.restore();
-      if (!bw) return;
-      c.save(); c.lineWidth = bw; c.strokeStyle = st.color; c.lineJoin = 'round';
-      if (st.border === 'neon') { c.shadowColor = st.color; c.shadowBlur = 14 * k; path(c, cx, cy, r); c.stroke(); c.shadowBlur = 0; c.lineWidth = Math.max(1, bw * 0.3); c.strokeStyle = '#ffffffcc'; path(c, cx, cy, r); c.stroke(); }
-      else if (st.border === 'solid') { path(c, cx, cy, r); c.stroke(); }
-      else if (st.border === 'double') { path(c, cx, cy, r); c.stroke(); c.lineWidth = Math.max(1, bw * 0.45); c.strokeStyle = st.color2; path(c, cx, cy, r - bw * 1.1); c.stroke(); }
-      else if (st.border === 'tech') { path(c, cx, cy, r); c.strokeStyle = '#000'; c.stroke(); c.strokeStyle = st.color; c.setLineDash([r * 0.42, r * 0.12]); path(c, cx, cy, r); c.stroke(); c.setLineDash([]); c.lineWidth = Math.max(1, bw * 0.3); c.strokeStyle = st.color2; path(c, cx, cy, r - bw * 0.9); c.stroke(); }
-      else if (st.border === 'notch') { path(c, cx, cy, r); c.lineWidth = Math.max(1, bw * 0.35); c.stroke(); c.lineWidth = bw; c.strokeStyle = st.color2;
-        for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; c.beginPath(); if (st.shape === 'circle' || st.shape === 'hex') c.arc(cx, cy, r, a - 0.28, a + 0.28); else { const sx = Math.sign(Math.cos(a)), sy = Math.sign(Math.sin(a)), L = r * 0.45; c.moveTo(cx + sx * r, cy + sy * (r - L)); c.lineTo(cx + sx * r, cy + sy * r); c.lineTo(cx + sx * (r - L), cy + sy * r); } c.stroke(); } }
-      c.restore();
-    }
-    const draw = () => { render(g, P); if (!st.img) { g.fillStyle = '#8aa0c2'; g.font = '16px ' + mapFont() + ''; g.textAlign = 'center'; g.fillText('Pick a picture (or paste one)', P / 2, P / 2); } };
-    const setImg = src => { const im = new Image(); im.onload = () => { st.img = im; st.x = st.y = 0; st.z = 1; st.rot = 0; zoom.value = 1; draw(); }; im.onerror = () => toast("Couldn't open that picture", true); im.src = src; };
+    const OUT = 400, P = 440;
+    const m = layer('🪙 Token maker', true);
+    const saved = LS.get('tf-tm2', null) || {};
+    const st = Object.assign({ shape: 'circle', ring: 'metal', color: '#d4af37', color2: '#7a5a00', width: 12, bg: '#1d2233', bgMode: 'blur', inner: true, banner: false, label: opts.name || '', bannerColor: '', number: 0 }, saved,
+      { img: null, x: 0, y: 0, z: 1, rot: 0, flip: false, label: opts.name || '', number: 0 });
+    const cv = el('canvas', { width: P, height: P, class: 'tm-canvas', tabindex: 0, title: 'Drag to move the picture · scroll or pinch to zoom · arrow keys nudge' });
+    const g = cv.getContext('2d');
+    const minis = [96, 60, 36].map(sz => el('canvas', { width: sz * 2, height: sz * 2, style: 'width:' + sz + 'px;height:' + sz + 'px', title: 'How it looks on the map at ' + sz + ' px' }));
+    const styleKeys = ['shape', 'ring', 'color', 'color2', 'width', 'bg', 'bgMode', 'inner', 'banner', 'bannerColor'];
+    const remember = () => { const o = {}; for (const k of styleKeys) o[k] = st[k]; LS.set('tf-tm2', o); };
+    let ringBtns = [];
+    const draw = () => {
+      tmRender(g, P, st, { font: mapFont() });
+      if (!st.img) { g.save(); g.fillStyle = '#ffffffcc'; g.font = '600 17px ' + mapFont(); g.textAlign = 'center'; g.fillText('Drop, paste or pick a picture', P / 2, P / 2 - 6); g.font = '13px ' + mapFont(); g.fillStyle = '#ffffff99'; g.fillText('(Ctrl+V works too)', P / 2, P / 2 + 16); g.restore(); }
+      for (const mc of minis) tmRender(mc.getContext('2d'), mc.width, st, { font: mapFont() });
+    };
+    const drawRings = () => { for (const [b, key] of ringBtns) { const c = b.querySelector('canvas'); tmRender(c.getContext('2d'), c.width, Object.assign({}, st, { ring: key, banner: false, number: 0, width: Math.max(st.width, 10) }), {}); b.classList.toggle('on', st.ring === key); } };
+    const update = (patch, rings) => { Object.assign(st, patch || {}); remember(); draw(); if (rings !== false) drawRings(); syncInputs(); };
+    // ---- picture in ----
+    const setImg = (src, quiet) => {
+      const im = new Image(); if (/^https?:/.test(src)) im.crossOrigin = 'anonymous';
+      im.onload = () => { st.img = im; st.x = st.y = 0; st.z = 1; st.rot = 0; st.flip = false; update(); cv.focus(); };
+      im.onerror = () => { if (!quiet) toast(/^https?:/.test(src) ? "That website doesn't let other apps use its pictures. Save the picture to your computer, then pick or drop the file." : "Couldn't open that picture", true); };
+      im.src = src;
+    };
     const fromFile = f => { if (!f || !/^image\//.test(f.type)) return toast('That is not a picture', true); const rd = new FileReader(); rd.onload = () => setImg(rd.result); rd.readAsDataURL(f); };
-    // drag & zoom
-    let dragP = null;
-    cv2.addEventListener('pointerdown', e => { if (!st.img) return; dragP = { x: e.clientX, y: e.clientY, ox: st.x, oy: st.y }; try { cv2.setPointerCapture(e.pointerId); } catch (er) { } });
-    cv2.addEventListener('pointermove', e => { if (!dragP) return; const sc = P / cv2.getBoundingClientRect().width; st.x = dragP.ox + (e.clientX - dragP.x) * sc; st.y = dragP.oy + (e.clientY - dragP.y) * sc; draw(); });
-    cv2.addEventListener('pointerup', () => { dragP = null; });
-    cv2.addEventListener('wheel', e => { if (!st.img) return; e.preventDefault(); st.z = Math.max(0.2, Math.min(8, st.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); zoom.value = st.z; draw(); }, { passive: false });
-    cv2.addEventListener('dragover', e => e.preventDefault());
-    cv2.addEventListener('drop', e => { e.preventDefault(); fromFile(e.dataTransfer.files[0]); });
-    const onPaste = e => { const it = [...(e.clipboardData || {}).items || []].find(i => i.type.startsWith('image/')); if (it) fromFile(it.getAsFile()); };
-    document.addEventListener('paste', onPaste);
-    const zoom = el('input', { type: 'range', min: 0.2, max: 6, step: 0.01, value: 1, class: 'grow', oninput: e => { st.z = Number(e.target.value); draw(); } });
-    const rotI = el('input', { type: 'range', min: -180, max: 180, step: 1, value: 0, class: 'grow', oninput: e => { st.rot = Number(e.target.value); draw(); } });
-    const save = () => { LS.set('tf-tm', { shape: st.shape, border: st.border, color: st.color, color2: st.color2, width: st.width, bg: st.bg }); };
-    const chooser = (list, key) => el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...list.map(([k, l]) => { const b = el('button', { class: 'small' + (st[key] === k ? ' primary' : ''), text: l, onclick: () => { st[key] = k; save(); [...b.parentNode.children].forEach(x => x.classList.remove('primary')); b.classList.add('primary'); draw(); } }); return b; }));
-    const color = (key, title) => el('input', { type: 'color', value: st[key], title, oninput: e => { st[key] = e.target.value; save(); draw(); } });
     const file = el('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: e => fromFile(e.target.files[0]) });
+    const fromUrl = () => { const u = prompt('Paste the picture\'s web address (it must start with https://)'); if (u && /^https:\/\//.test(u.trim())) setImg(u.trim()); else if (u) toast('That is not a web address', true); };
+    // ---- move / zoom on the picture ----
+    const pointers = new Map(); let gesture = null;
+    const scaleOf = () => P / cv.getBoundingClientRect().width;
+    const zoomAt = (f, px, py) => { const nz = Math.max(0.1, Math.min(10, st.z * f)); const real = nz / st.z; const ox = (px - P / 2), oy = (py - P / 2); st.x = ox - (ox - st.x) * real; st.y = oy - (oy - st.y) * real; st.z = nz; update(null, false); };
+    cv.addEventListener('pointerdown', e => { if (!st.img) return file.click(); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch (er) { }
+      gesture = { ox: st.x, oy: st.y, z: st.z, pts: new Map([...pointers].map(([k, v]) => [k, Object.assign({}, v)])) }; cv.style.cursor = 'grabbing'; });
+    cv.addEventListener('pointermove', e => {
+      if (!pointers.has(e.pointerId) || !gesture) return; pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const sc = scaleOf();
+      const now = [...pointers.values()], was = [...gesture.pts.values()];
+      if (now.length >= 2 && was.length >= 2) { const d0 = Math.hypot(was[0].x - was[1].x, was[0].y - was[1].y), d1 = Math.hypot(now[0].x - now[1].x, now[0].y - now[1].y); if (d0 > 5) { st.z = Math.max(0.1, Math.min(10, gesture.z * d1 / d0)); } }
+      else { const p0 = was[0], p1 = now[0]; st.x = gesture.ox + (p1.x - p0.x) * sc; st.y = gesture.oy + (p1.y - p0.y) * sc; }
+      update(null, false);
+    });
+    const up = e => { pointers.delete(e.pointerId); gesture = pointers.size ? { ox: st.x, oy: st.y, z: st.z, pts: new Map([...pointers].map(([k, v]) => [k, Object.assign({}, v)])) } : null; cv.style.cursor = ''; if (!pointers.size) drawRings(); };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', e => { if (!st.img) return; e.preventDefault(); const r = cv.getBoundingClientRect(), sc = scaleOf(); zoomAt(e.deltaY < 0 ? 1.08 : 1 / 1.08, (e.clientX - r.left) * sc, (e.clientY - r.top) * sc); clearTimeout(cv._t); cv._t = setTimeout(drawRings, 200); }, { passive: false });
+    cv.addEventListener('keydown', e => { const d = e.shiftKey ? 10 : 2; const mv = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (mv && st.img) { e.preventDefault(); update({ x: st.x + mv[0], y: st.y + mv[1] }); } if ((e.key === '+' || e.key === '=') && st.img) update({ z: Math.min(10, st.z * 1.08) }); if (e.key === '-' && st.img) update({ z: Math.max(0.1, st.z / 1.08) }); });
+    const box = m.closest('.overlay'); box.addEventListener('dragover', e => e.preventDefault()); box.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) fromFile(f); else { const u = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain'); if (/^https:/.test(u)) setImg(u.trim()); } });
+    const onPaste = e => { if (!document.body.contains(cv)) return document.removeEventListener('paste', onPaste); const it = [...((e.clipboardData || {}).items || [])].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); fromFile(it.getAsFile()); } };
+    document.addEventListener('paste', onPaste);
+    const fit = mode => { if (!st.img) return; const iw = st.img.naturalWidth, ih = st.img.naturalHeight; const cover = Math.max(1 / iw, 1 / ih), contain = Math.min(1 / iw, 1 / ih); update({ x: 0, y: mode === 'face' ? (ih > iw ? Math.min(60, (ih / iw - 1) * 200) : 0) : 0, z: mode === 'fit' ? contain / cover : mode === 'face' ? (ih > iw ? 1.25 : 1) : 1, rot: 0 }); };
+    // ---- controls ----
+    const sec = (title, ...kids) => el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: title }), ...kids);
+    const zoomI = el('input', { type: 'range', min: 0.1, max: 6, step: 0.01, class: 'grow', oninput: e => update({ z: Number(e.target.value) }, false), onchange: drawRings });
+    const rotI = el('input', { type: 'range', min: -180, max: 180, step: 1, class: 'grow', oninput: e => update({ rot: Number(e.target.value) }, false), onchange: drawRings });
+    const widthI = el('input', { type: 'range', min: 3, max: 30, step: 1, class: 'grow', oninput: e => update({ width: Number(e.target.value) }, false), onchange: drawRings });
+    const c1 = el('input', { type: 'color', title: 'Ring colour', oninput: e => update({ color: e.target.value }, false), onchange: drawRings });
+    const c2 = el('input', { type: 'color', title: 'Second colour (accents, leaves, beads)', oninput: e => update({ color2: e.target.value }, false), onchange: drawRings });
+    const bgI = el('input', { type: 'color', title: 'Background colour', oninput: e => update({ bg: e.target.value, bgMode: st.bgMode === 'blur' || st.bgMode === 'none' ? 'color' : st.bgMode }) });
+    const labelI = el('input', { class: 'grow', placeholder: 'Name on the banner', value: st.label, oninput: e => update({ label: e.target.value, banner: !!e.target.value.trim() || st.banner }, false), onchange: drawRings });
+    const bannerC = el('input', { type: 'checkbox', onchange: e => update({ banner: e.target.checked }) });
+    const numI = el('input', { type: 'number', min: 0, max: 999, style: 'width:64px', title: 'A number in the corner, for telling the goblins apart (0 = none)', oninput: e => update({ number: Math.max(0, Math.min(999, parseInt(e.target.value, 10) || 0)) }, false) });
+    const innerC = el('input', { type: 'checkbox', onchange: e => update({ inner: e.target.checked }) });
+    const shapeBtns = TM_SHAPES.map(([k, ic, l]) => el('button', { class: 'small tm-chip', title: l, text: ic + ' ' + l.split(' ')[0], onclick: () => update({ shape: k }) }));
+    const bgBtns = [['blur', 'Blurred picture'], ['color', 'Colour'], ['gradient', 'Soft glow'], ['none', 'See-through']].map(([k, l]) => el('button', { class: 'small tm-chip', text: l, onclick: () => update({ bgMode: k }) }));
+    ringBtns = TM_RINGS.map(([k, l]) => [el('button', { class: 'tm-ring', title: l, onclick: () => update({ ring: k }) }, el('canvas', { width: 64, height: 64 }), el('span', { text: l })), k]);
+    const swatches = (key) => el('div', { class: 'tm-swatches' }, ...TM_SWATCHES.map(([hex, l]) => el('button', { class: 'tm-sw', title: l, style: 'background:' + hex, onclick: () => update(key === 'color' ? { color: hex, color2: st.ring === 'metal' || st.ring === 'bevel' ? tmShade(hex, -0.5) : st.color2 } : { [key]: hex }) })));
+    function syncInputs() {
+      zoomI.value = st.z; rotI.value = st.rot; widthI.value = st.width; c1.value = st.color; c2.value = st.color2; bgI.value = st.bg; bannerC.checked = !!st.banner; innerC.checked = !!st.inner; numI.value = st.number || 0;
+      shapeBtns.forEach((b, i) => b.classList.toggle('primary', TM_SHAPES[i][0] === st.shape)); bgBtns.forEach((b, i) => b.classList.toggle('primary', ['blur', 'color', 'gradient', 'none'][i] === st.bgMode));
+    }
+    // saved looks (style only, not the picture)
+    const myLooks = () => LS.get('tf-tm-looks', []);
+    const looksRow = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' });
+    const renderLooks = () => { looksRow.textContent = '';
+      for (const [n, p] of TM_PRESETS) looksRow.append(el('button', { class: 'small ghost', text: n, title: 'Ready-made look', onclick: () => update(Object.assign({ inner: true, bg: st.bg }, p)) }));
+      for (const [i, lk] of myLooks().entries()) looksRow.append(el('span', { class: 'tm-mylook' }, el('button', { class: 'small', text: '★ ' + lk.name, onclick: () => update(lk.style) }), el('button', { class: 'small ghost', text: '✕', title: 'Forget this look', onclick: () => { const a = myLooks(); a.splice(i, 1); LS.set('tf-tm-looks', a); renderLooks(); } })));
+      looksRow.append(el('button', { class: 'small pink', text: '+ Save this look', onclick: () => { const n = prompt('Name for this look (e.g. "My party")'); if (!n) return; const o = {}; for (const k of styleKeys) o[k] = st[k]; const a = myLooks(); a.push({ name: n.slice(0, 24), style: o }); LS.set('tf-tm-looks', a.slice(-20)); renderLooks(); } }));
+    };
+    const keep = el('input', { type: 'checkbox', checked: LS.get('tf-tm-keep', false), onchange: e => LS.set('tf-tm-keep', e.target.checked) });
+    const exportUrl = size => { const out = el('canvas', { width: size, height: size }); tmRender(out.getContext('2d'), size, st, { font: mapFont() }); let url; try { url = out.toDataURL('image/png'); if (url.length > 600000) url = out.toDataURL('image/webp', 0.92); } catch (e) { return null; } return url; };
     const finish = () => {
       if (!st.img) return toast('Pick a picture first', true);
-      const out = el('canvas', { width: OUT, height: OUT }); render(out.getContext('2d'), OUT);
-      let url; try { url = out.toDataURL('image/png'); if (url.length > 500000) url = out.toDataURL('image/webp', 0.9); } catch (e) { return toast("That picture can't be used (the website it came from blocks it). Save it to your computer and pick the file instead.", true); }
-      document.removeEventListener('paste', onPaste); closeModal(); onDone && onDone(url);
+      const url = exportUrl(OUT); if (!url) return toast("That picture can't be used (the website it came from blocks it). Save it to your computer and pick the file instead.", true);
+      if (opts.keep !== false && keep.checked && typeof vaultPut === 'function') vaultPut({ id: N.uid(), kind: 'token', name: st.label || opts.name || 'Token', folder: '', look: { img: url, color: st.color, size: 1, faces: [], rot: 0, flip: false, name: st.label || opts.name || '' }, savedAt: Date.now() }).catch(() => { });
+      document.removeEventListener('paste', onPaste); closeLayer(); onDone && onDone(url);
     };
-    const dl = () => { if (!st.img) return toast('Pick a picture first', true); const out = el('canvas', { width: 512, height: 512 }); render(out.getContext('2d'), 512); const a = el('a', { href: out.toDataURL('image/png'), download: 'token.png' }); document.body.append(a); a.click(); a.remove(); };
+    const dl = () => { if (!st.img) return toast('Pick a picture first', true); const u = exportUrl(512); if (!u) return toast("That picture can't be saved (the website it came from blocks it)", true); const a = el('a', { href: u, download: (st.label || 'token').replace(/[^\w -]/g, '') + '.png' }); document.body.append(a); a.click(); a.remove(); };
     m.append(el('div', { class: 'tm' },
-      el('div', { class: 'tm-left' }, cv2,
-        el('div', { class: 'row' }, el('button', { class: 'primary grow', text: '🖼 Pick a picture…', onclick: () => file.click() }), file),
-        el('div', { class: 'dim', style: 'font-size:.75rem;text-align:center', text: 'Drag to move · scroll to zoom · drop or paste (Ctrl+V) a picture' })),
+      el('div', { class: 'tm-left' }, cv,
+        el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('button', { class: 'primary grow', text: '🖼 Pick a picture…', onclick: () => file.click() }), el('button', { class: 'ghost', text: '🔗 Web address', onclick: fromUrl }),
+          opts.src ? el('button', { class: 'ghost', text: '👤 Current picture', onclick: () => setImg(opts.src) }) : null, file),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('button', { class: 'small', text: '⤢ Fill', title: 'Picture fills the token', onclick: () => fit('fill') }), el('button', { class: 'small', text: '⤡ Show all', title: 'Whole picture fits inside', onclick: () => fit('fit') }),
+          el('button', { class: 'small', text: '🙂 Face', title: 'Zoom towards the top, where faces usually are', onclick: () => fit('face') }), el('button', { class: 'small', text: '⇋ Flip', onclick: () => update({ flip: !st.flip }) }),
+          el('button', { class: 'small', text: '⟲ Reset', onclick: () => update({ x: 0, y: 0, z: 1, rot: 0, flip: false }) })),
+        el('div', { class: 'row' }, el('span', { class: 'dim', text: 'Zoom' }), zoomI), el('div', { class: 'row' }, el('span', { class: 'dim', text: 'Turn' }), rotI),
+        el('div', { class: 'tm-minis' }, el('span', { class: 'dim', text: 'On the map:' }), ...minis),
+        el('div', { class: 'row', style: 'margin-top:4px;flex-wrap:wrap' }, el('button', { class: 'ghost small', text: '⬇ Download PNG', onclick: dl }),
+          opts.keep === false ? null : el('label', { class: 'row', style: 'font-size:.8rem', title: 'Also save this picture as a token in your Library' }, keep, '📦 Keep in my library')),
+        el('button', { class: 'pink', style: 'padding:12px 22px;width:100%', text: opts.saveLabel || '✓ Use this token', onclick: finish })),
       el('div', { class: 'tm-right col' },
-        el('label', { text: 'Zoom' }), el('div', { class: 'row' }, zoom),
-        el('label', { text: 'Rotate picture' }), el('div', { class: 'row' }, rotI),
-        el('label', { text: 'Shape' }), chooser(SHAPES, 'shape'),
-        el('label', { text: 'Border' }), chooser(BORDERS, 'border'),
-        el('div', { class: 'row' }, el('label', { text: 'Colours' }), color('color', 'Main border colour'), color('color2', 'Accent colour'), el('label', { text: 'Background' }), color('bg', 'Colour behind see-through pictures')),
-        el('label', { text: 'Border thickness' }), el('div', { class: 'row' }, el('input', { type: 'range', min: 2, max: 30, step: 1, value: st.width, class: 'grow', oninput: e => { st.width = Number(e.target.value); save(); draw(); } })),
-        el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'ghost', text: '⬇ Download PNG', onclick: dl }), el('div', { class: 'grow' }),
-          el('button', { class: 'pink', style: 'padding:10px 20px', text: opts.saveLabel || '✓ Use this token', onclick: finish })))));
-    const obs = new MutationObserver(() => { if (!document.body.contains(cv2)) { document.removeEventListener('paste', onPaste); obs.disconnect(); } }); obs.observe(document.body, { childList: true, subtree: true });
-    draw();
-    if (opts.src) setImg(opts.src);
+        sec('Quick looks', looksRow),
+        sec('Shape', el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...shapeBtns)),
+        sec('Ring', el('div', { class: 'tm-rings' }, ...ringBtns.map(x => x[0])), el('div', { class: 'row' }, el('span', { class: 'dim', text: 'Thickness' }), widthI)),
+        sec('Colours', el('div', { class: 'row' }, el('span', { class: 'dim', style: 'width:70px', text: 'Ring' }), c1, swatches('color')),
+          el('div', { class: 'row' }, el('span', { class: 'dim', style: 'width:70px', text: 'Accent' }), c2, swatches('color2'))),
+        sec('Behind the picture', el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...bgBtns, bgI), el('label', { class: 'row' }, innerC, 'Shadow on the inside of the ring')),
+        sec('Name & number', el('div', { class: 'row' }, el('label', { class: 'row' }, bannerC, 'Banner'), labelI), el('div', { class: 'row' }, el('span', { class: 'dim', text: 'Number in the corner' }), numI, el('span', { class: 'dim', style: 'font-size:.75rem', text: '0 = none' }))))));
+    renderLooks(); syncInputs(); draw(); drawRings();
+    if (opts.src) setImg(opts.src, true);
   }
 
   // ================= MONSTER LIBRARY (DM only) =================

@@ -1,0 +1,11 @@
+{"schema_version":3,"character":{"name":"Goblin Boss","avatar":"","attribs":[
+{"name":"npc","current":"1"},{"name":"npc_name","current":"Goblin Boss"},{"name":"npc_type","current":"Small humanoid (goblinoid), neutral evil"},
+{"name":"npc_ac","current":"17"},{"name":"hp","current":"21","max":"21"},{"name":"npc_hpformula","current":"6d6"},{"name":"npc_speed","current":"30 ft."},
+{"name":"strength","current":"10"},{"name":"dexterity","current":"14"},{"name":"constitution","current":"10"},{"name":"intelligence","current":"10"},{"name":"wisdom","current":"8"},{"name":"charisma","current":"10"},
+{"name":"npc_challenge","current":"1"},{"name":"npc_stealth_base","current":"6"},{"name":"npc_senses","current":"darkvision 60 ft., passive Perception 9"},{"name":"npc_languages","current":"Common, Goblin"},
+{"name":"repeating_npcaction_-Mnpcactaaaaaaaaaaa_name","current":"Scimitar"},{"name":"repeating_npcaction_-Mnpcactaaaaaaaaaaa_attack_flag","current":"on"},
+{"name":"repeating_npcaction_-Mnpcactaaaaaaaaaaa_attack_tohit","current":"4"},{"name":"repeating_npcaction_-Mnpcactaaaaaaaaaaa_attack_damage","current":"1d6+2"},{"name":"repeating_npcaction_-Mnpcactaaaaaaaaaaa_attack_damagetype","current":"slashing"},
+{"name":"repeating_npcaction_-Mnpcactbbbbbbbbbbb_name","current":"Multiattack"},{"name":"repeating_npcaction_-Mnpcactbbbbbbbbbbb_description","current":"The goblin makes two attacks with its scimitar."},
+{"name":"repeating_npcreaction_-Mnpcreaaaaaaaaaaaa_name","current":"Redirect Attack"},{"name":"repeating_npcreaction_-Mnpcreaaaaaaaaaaaa_description","current":"When a creature..."},
+{"name":"repeating_npctrait_-Mnpctraaaaaaaaaaaa_name","current":"Nimble Escape"},{"name":"repeating_npctrait_-Mnpctraaaaaaaaaaaa_description","current":"Disengage or Hide as a bonus action."}
+]}}

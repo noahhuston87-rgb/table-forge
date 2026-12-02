@@ -60,6 +60,7 @@
   const audioWaiters = new Map();
   let openEntryId = null;
   let S = null;            // the campaign (host: full truth; player: their view)
+  window.__tfState = () => S; // read-only peek for the automated tests
   let role = null;         // 'host' | 'client'
   let joinCode = null;
   const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false };
@@ -332,6 +333,7 @@
     let mapChanged = false;
     for (const op of ops) {
       if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete' || op.type === 'player.map') mapChanged = true;
+      if (op.type === 'map.add' && isGM() && wantNewMapView && op.map.name === wantNewMapView) { gmView = op.map.id; wantNewMapView = null; }
       if (op.type === 'player.map' && op.pid === me.id) toast('🗺 The DM moved you to ' + ((S.maps[N.mapFor(S, me.id)] || {}).name || 'another map'));
       if (op.type === 'map.activate' && !isGM() && !(S.playerMaps || {})[me.id]) toast('🗺 Now showing: ' + ((S.maps[op.id] || {}).name || 'a new map'));
       if (op.type === 'sheet.upsert' && openSheet && openSheet.id === op.sheet.id) refreshOpenSheet(op.sheet);
@@ -707,6 +709,7 @@
   $('#zoomIn').onclick = () => zoomBy(1.25); $('#zoomOut').onclick = () => zoomBy(0.8); $('#centerBtn').onclick = () => fitView(true);
   $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#overlay2')) { closeLayer(); return; }
     if (e.key === 'Escape') { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); closeModal(); closeCtx(); $$('.popover').forEach(p => p.remove()); return; }
     if (e.target.matches('input,textarea,select')) return;
     if (['q', 'e', 'f'].includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey && selected && activeMap()) {
@@ -735,7 +738,7 @@
       items.push(['🎭 Faces / transform…' + (t.faces && t.faces.length ? ' (' + (t.face ? t.faces[t.face - 1].name : 'normal') + ')' : ''), () => openFaces(t)]);
       items.push(['🏷 Conditions…' + (t.conds && t.conds.length ? ' (' + t.conds.length + ')' : ''), () => openConditions(t)]);
       items.push(['Change picture…', () => pickImage(256, url => upd({ img: url }))]);
-      items.push(['🪙 Make a token picture…', () => openTokenMaker(url => upd({ img: url }))]);
+      items.push(['🪙 Make a token picture…', () => openTokenMaker(url => upd({ img: url }), { src: t.img || '', name: t.name })]);
       items.push(['Change colour…', () => { const i = el('input', { type: 'color', value: t.color }); i.onchange = () => upd({ color: i.value }); i.click(); }]);
     }
     if (isGM()) {
@@ -786,8 +789,8 @@
     const box = $('#mapsPane'); box.textContent = ''; if (!isGM()) return;
     const q = LS.get('tf-map-quality', 4096);
     box.append(el('div', { class: 'row' },
-      el('button', { class: 'primary grow', text: '⬆ Upload map image', onclick: () => pickImage(q, (url, w, h, name) => openPageSize({ name: name.replace(/\.[^.]+$/, ''), img: url, w, h })) }),
-      el('button', { class: 'grow', text: '+ Blank map', onclick: () => openPageSize({ name: 'Blank map' }) })),
+      el('button', { class: 'primary grow', text: '⬆ Upload map image', onclick: () => pickImage(q, (url, w, h, name) => openMapSetup({ name: name.replace(/\.[^.]+$/, ''), img: url, w, h })) }),
+      el('button', { class: 'grow', text: '+ Blank map', onclick: () => openMapSetup({ name: 'Blank map' }) })),
       el('label', { class: 'row', style: 'font-size:.78rem' }, el('span', { class: 'grow', text: 'Upload quality (longest side)' }),
         el('select', { onchange: e => LS.set('tf-map-quality', Number(e.target.value)) }, ...[[2048, '2048 px (fast)'], [4096, '4096 px (sharp)'], [8192, '8192 px (very sharp, big)'], [16000, 'Original (up to 16000 px)']].map(([v, l]) => el('option', { value: v, text: l, selected: q === v })))));
     const maps = Object.values(S.maps);
@@ -805,8 +808,14 @@
     const num = (label, val, min, max, fn) => el('label', { class: 'row' }, el('span', { class: 'grow', text: label }), el('input', { type: 'number', value: val, min, max, onchange: e => fn(Number(e.target.value)) }));
     const g = m.grid, cols = m.w / g.size, rows = m.h / g.size;
     const r1 = n => Math.round(n * 100) / 100;
-    box.append(el('div', { class: 'section-h', text: 'PLAYERS & FOG' }), playersOnMapsBox(), fogSetupBox(m));
     box.append(el('div', { class: 'section-h', text: 'THE MAP YOU ARE VIEWING' }),
+      el('div', { class: 'mapcard' }, el('div', { class: 'mapthumb', style: m.img ? 'background-image:url("' + m.img.replace(/"/g, '%22') + '")' : 'background:' + (m.bg || '#222') }),
+        el('div', { class: 'grow' }, el('div', { style: 'font-weight:700', text: m.name }),
+          el('div', { class: 'dim', style: 'font-size:13px', text: r1(cols) + ' × ' + r1(rows) + ' squares · 1 square = ' + (N.sqFt(m) === 5280 ? '1 mile' : N.sqFt(m) + ' ft') + ' · grid ' + (g.show ? 'on' : 'off') }))),
+      el('button', { class: 'primary', style: 'width:100%', text: '⚙ Set up size & grid…', title: 'Name, how big the squares are, find the squares on the picture, feet per square', onclick: () => openMapSetup({ map: m }) }),
+      el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: g.show, onchange: e => up({ grid: { show: e.target.checked } }) }), 'Show grid'),
+        el('div', { class: 'grow' }), el('button', { class: 'small ghost', text: '🖼 Change picture…', onclick: () => pickImage(LS.get('tf-map-quality', 4096), url => up({ img: url })) })));
+    box.append(el('details', { class: 'ms-adv' }, el('summary', { text: 'More map settings (pixels, grid colour, shift)' }),
       el('label', { class: 'row' }, el('span', { text: 'Name' }), el('input', { class: 'grow', value: m.name, onchange: e => up({ name: e.target.value }) })),
       el('div', { class: 'pagebox' },
         el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { text: 'Page size' }), el('span', { class: 'dim mono', style: 'font-size:.8rem', text: Math.round(m.w) + ' × ' + Math.round(m.h) + ' px' })),
@@ -829,15 +838,22 @@
       el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: g.show, onchange: e => up({ grid: { show: e.target.checked } }) }), 'Show grid',
         el('input', { type: 'color', value: g.color || TH.p, title: 'Grid colour', onchange: e => up({ grid: { color: e.target.value } }), style: 'width:40px;height:26px;padding:0;margin-left:auto' }),
         el('input', { type: 'range', min: 0.05, max: 1, step: 0.05, value: g.alpha, onchange: e => up({ grid: { alpha: Number(e.target.value) } }), title: 'Grid opacity' })),
-      el('label', { class: 'row' }, el('span', { class: 'grow', text: 'Background colour' }), el('input', { type: 'color', value: m.bg || '#0b0f1a', onchange: e => up({ bg: e.target.value }), style: 'width:40px;height:26px;padding:0' })));
+      el('label', { class: 'row' }, el('span', { class: 'grow', text: 'Background colour' }), el('input', { type: 'color', value: m.bg || '#0b0f1a', onchange: e => up({ bg: e.target.value }), style: 'width:40px;height:26px;padding:0' }))));
+    box.append(el('div', { class: 'section-h', text: 'PLAYERS & FOG' }), playersOnMapsBox(), fogSetupBox(m));
     box.append(el('div', { class: 'section-h', text: 'ADD A TOKEN (NPC, ENEMY, OBJECT)' }));
     const tn = el('input', { class: 'grow', placeholder: 'Name, e.g. Goblin #1' });
     const tc = el('input', { type: 'color', value: '#b33a3a', style: 'width:40px;height:32px;padding:0' });
     let timg = '';
-    const pic = el('button', { class: 'small', text: 'Picture…', onclick: () => pickImage(256, u => { timg = u; pic.textContent = 'Picture ✓'; }) });
+    const prev = el('div', { class: 'avatar', style: 'width:40px;height:40px;flex:none', title: 'Token picture' });
+    const setT = u => { timg = u; prev.style.backgroundImage = u ? 'url("' + u.replace(/"/g, '%22') + '")' : ''; };
+    const pic = el('button', { class: 'small pink', text: '🪙 Token maker…', onclick: () => openTokenMaker(setT, { name: tn.value.trim(), saveLabel: '✓ Use this picture' }) });
+    const plain = el('button', { class: 'small ghost', text: 'Plain picture…', onclick: () => pickImage(256, setT) });
     const hid = el('input', { type: 'checkbox' });
-    box.append(el('div', { class: 'row' }, tn, tc), el('div', { class: 'row' }, pic, el('label', { class: 'row' }, hid, 'hidden'), el('div', { class: 'grow' }),
-      el('button', { class: 'primary', text: 'Place', onclick: () => { placeToken({ name: tn.value.trim() || 'NPC', color: tc.value, img: timg, hidden: hid.checked }); tn.value = ''; timg = ''; pic.textContent = 'Picture…'; } })));
+    const cnt = el('input', { type: 'number', value: 1, min: 1, max: 20, style: 'width:54px', title: 'How many to place. More than one get numbers: Goblin 1, Goblin 2…' });
+    box.append(el('div', { class: 'row' }, prev, tn, tc), el('div', { class: 'row', style: 'flex-wrap:wrap' }, pic, plain, el('label', { class: 'row' }, hid, 'hidden'), el('div', { class: 'grow' }), el('span', { class: 'dim', text: '×' }), cnt,
+      el('button', { class: 'primary', text: 'Place', onclick: () => { const n = Math.max(1, Math.min(20, Number(cnt.value) || 1)); const base = tn.value.trim() || 'NPC';
+        for (let i = 1; i <= n; i++) placeToken({ name: n > 1 ? base + ' ' + i : base, color: tc.value, img: timg, hidden: hid.checked });
+        tn.value = ''; setT(''); cnt.value = 1; } })));
     box.append(el('p', { class: 'dim', style: 'font-size:14px', text: 'Tips: drag tokens to move them (they snap to the 5-foot grid). Right-click a token for options, double-click to open its sheet. Hidden tokens are only visible to you. Drag empty space to pan, scroll to zoom. For monsters with stats, use Sheets → Monster library.' }));
   }
   // change the cell width: either keep the number of squares (the map and its tokens scale) or keep the map's pixel size
@@ -854,27 +870,178 @@
     else request({ type: 'map.update', id: m.id, patch: { w: m.w, h: m.h, grid: { size: m.grid.size } } });
     if (views[m.id]) delete views[m.id]; setTimeout(() => fitView(true), 60);
   }
-  // new map: choose the page size like Roll20 (squares × squares at a cell width), or fit a picture
-  function openPageSize(o) {
-    const md = modal(o.img ? 'New map: ' + o.name : 'New blank map');
-    const name = el('input', { class: 'grow', value: o.name || 'Map' });
-    const cell = el('input', { type: 'number', value: 70, min: 8, max: 1000 });
-    const cols = el('input', { type: 'number', value: o.img ? Math.round(o.w / 70) : 25, min: 1, max: 500, step: 'any' }), rows = el('input', { type: 'number', value: o.img ? Math.round(o.h / 70) : 25, min: 1, max: 500, step: 'any' });
-    const ft = el('input', { type: 'number', value: 5, min: 1, max: 1000 });
-    const how = o.img ? el('select', null, el('option', { value: 'cols', text: 'Size it by squares (stretch the picture to fit)' }), el('option', { value: 'native', text: 'Keep the picture\'s pixels, work out the squares' })) : null;
-    const info = el('div', { class: 'dim mono', style: 'font-size:.8rem' });
-    const calc = () => { const c = Number(cell.value) || 70; if (o.img && how.value === 'native') { cols.value = Math.round(o.w / c * 100) / 100; rows.value = Math.round(o.h / c * 100) / 100; }
-      const w = (Number(cols.value) || 1) * c, h = (Number(rows.value) || 1) * c; info.textContent = Math.round(w) + ' × ' + Math.round(h) + ' px' + (o.img ? ' · picture is ' + o.w + ' × ' + o.h + ' px' : '') + ' · ' + Math.round((Number(cols.value) || 0) * (Number(ft.value) || 5)) + ' × ' + Math.round((Number(rows.value) || 0) * (Number(ft.value) || 5)) + ' ft'; return { w, h, c }; };
-    if (o.img && how) { how.value = 'native'; how.onchange = calc; }
-    cols.oninput = () => { if (how && how.value === 'native') how.value = 'cols'; if (o.img && how.value === 'cols' && document.activeElement === cols) rows.value = Math.round(Number(cols.value) * o.h / o.w * 100) / 100; calc(); };
-    rows.oninput = () => { if (how && how.value === 'native') how.value = 'cols'; calc(); }; cell.oninput = calc; ft.oninput = calc;
-    md.append(el('div', { class: 'col' }, el('div', { class: 'row' }, el('label', { text: 'Name' }), name), how,
-      el('div', { class: 'row' }, el('label', { text: 'Squares' }), cols, el('span', { text: '×' }), rows),
-      el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('label', { text: 'Cell width (px)' }), cell, ...[50, 70, 100, 140].map(v => el('button', { class: 'small ghost', text: String(v), onclick: () => { cell.value = v; calc(); } }))),
-      el('div', { class: 'row' }, el('label', { text: '1 square =' }), ft, el('span', { text: 'ft' })), info,
-      el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Like Roll20: the page is a number of squares wide and high, and each square is the cell width in pixels (70 is Roll20\'s default). You can change all of this later in the Maps tab.' }),
-      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }), el('button', { class: 'primary', text: 'Create map', onclick: () => { const r = calc(); request({ type: 'map.add', name: name.value.trim() || 'Map', img: o.img || '', w: r.w, h: r.h, grid: r.c, ft: Number(ft.value) || 5 }); closeModal(); toast('Map added'); } }))));
-    calc();
+  // ================= MAP SETUP (one window: picture, grid, size) =================
+  // Find the squares drawn on a map picture. Returns { cell, ox, oy, score } in the picture's own pixels, or null.
+  function detectGrid(im) {
+    const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; if (!iw || !ih) return null;
+    const A = Math.min(1400, iw), sc = A / iw, B = Math.max(2, Math.round(ih * sc));
+    const c = document.createElement('canvas'); c.width = A; c.height = B; const g = c.getContext('2d', { willReadFrequently: true });
+    let d; try { g.drawImage(im, 0, 0, A, B); d = g.getImageData(0, 0, A, B).data; } catch (e) { return null; }
+    const gray = new Float32Array(A * B); for (let i = 0; i < A * B; i++) gray[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+    const colP = new Float64Array(A), rowP = new Float64Array(B);
+    for (let y = 0; y < B - 1; y++) for (let x = 0; x < A - 1; x++) { const i = y * A + x, v = gray[i]; colP[x] += Math.abs(gray[i + 1] - v); rowP[y] += Math.abs(gray[i + A] - v); }
+    const detrend = p => { const n = p.length, w = 15, out = new Float64Array(n); let acc = 0; const pre = new Float64Array(n + 1); for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + p[i];
+      for (let i = 0; i < n; i++) { const a = Math.max(0, i - w), b = Math.min(n, i + w + 1); out[i] = Math.max(0, p[i] - (pre[b] - pre[a]) / (b - a)); }
+      // soften the line spikes a little so squares that aren't a whole number of pixels still line up
+      let sm = out; for (let pass = 0; pass < 2; pass++) { const t = new Float64Array(n); for (let i = 0; i < n; i++) { let v = 0, c = 0; for (let j = i - 2; j <= i + 2; j++) if (j >= 0 && j < n) { v += sm[j]; c++; } t[i] = v / c; } sm = t; }
+      let mean = 0; for (let i = 0; i < n; i++) mean += sm[i]; mean /= n; for (let i = 0; i < n; i++) { sm[i] -= mean; acc += sm[i] * sm[i]; } return acc ? sm : null; };
+    const period = p => {
+      const n = p.length, maxL = Math.floor(n / 3); if (maxL < 10) return null; const ac = new Float64Array(maxL + 2);
+      let e0 = 0; for (let i = 0; i < n; i++) e0 += p[i] * p[i]; if (!e0) return null;
+      for (let L = 6; L <= maxL + 1; L++) { let s = 0; for (let i = 0; i + L < n; i++) s += p[i] * p[i + L]; ac[L] = s / (n - L) / (e0 / n); }
+      let best = 0; for (let L = 8; L <= maxL; L++) if (ac[L] > ac[L - 1] && ac[L] >= ac[L + 1] && (!best || ac[L] > ac[best])) best = L;
+      if (!best || ac[best] < 0.08) return null;
+      for (const div of [4, 3, 2]) { const q = Math.round(best / div); if (q >= 8) { let lb = q; for (let j = q - 2; j <= q + 2; j++) if (j >= 6 && ac[j] > ac[lb]) lb = j; if (ac[lb] > ac[best] * 0.6) { best = lb; break; } } }
+      // refine using the farthest strong repeat (k × period) for sub-pixel accuracy
+      let per = best; const a = ac[best - 1], b = ac[best], cc = ac[best + 1]; const den = a - 2 * b + cc; if (den < 0) per = best + 0.5 * (a - cc) / den;
+      for (let k = Math.floor(maxL / best); k >= 2; k--) { const L0 = Math.round(per * k); let lb = L0; for (let j = L0 - 2; j <= L0 + 2; j++) if (j > 6 && j <= maxL && ac[j] > ac[lb]) lb = j; if (lb > 6 && lb < maxL && ac[lb] > ac[best] * 0.5) { const a2 = ac[lb - 1], b2 = ac[lb], c2 = ac[lb + 1], dn = a2 - 2 * b2 + c2; per = (lb + (dn < 0 ? 0.5 * (a2 - c2) / dn : 0)) / k; break; } }
+      // where the lines fall
+      let bo = 0, bs = -Infinity; for (let o = 0; o < per; o += 0.5) { let s = 0; for (let x = o; x < n; x += per) s += p[Math.round(x)] || 0; if (s > bs) { bs = s; bo = o; } }
+      return { per, off: bo, score: ac[best] };
+    };
+    const cp = detrend(colP), rp = detrend(rowP); const px = cp && period(cp), py = rp && period(rp);
+    let cell, ox = 0, oy = 0, score;
+    if (px && py && Math.abs(px.per - py.per) / px.per < 0.05) { cell = (px.per + py.per) / 2; score = Math.min(px.score, py.score); ox = px.off; oy = py.off; }
+    else { const one = [px, py].filter(Boolean).sort((a, b) => b.score - a.score)[0]; if (!one) return null; cell = one.per; score = one.score * 0.6; ox = px ? px.off % cell : 0; oy = py ? py.off % cell : 0; }
+    return { cell: cell / sc, ox: ox / sc, oy: oy / sc, score };
+  }
+  let wantNewMapView = null;
+  function openPageSize(o) { openMapSetup(o); }
+  // o: { img, w, h, name } for a new map from a picture · { name } for a blank map · { map } to change an existing map
+  function openMapSetup(o) {
+    const edit = o.map || null;
+    const md = modal(edit ? '🗺 Set up "' + edit.name + '"' : o.img ? '🗺 New map' : '🗺 New blank map', true);
+    const hasImg = !!(edit ? edit.img : o.img);
+    // everything here is in "base" units: the map's current pixels (edit) or the picture's pixels (new)
+    const st = edit ? { w: edit.w, h: edit.h, cell: edit.grid.size, ox: edit.grid.ox || 0, oy: edit.grid.oy || 0, ft: N.sqFt(edit), show: edit.grid.show !== false, bg: edit.bg || '#1b1610', hasGrid: null }
+      : o.img ? { w: o.w, h: o.h, cell: Math.max(20, o.w / 25), ox: 0, oy: 0, ft: 5, show: true, bg: '#1b1610', hasGrid: null }
+      : { w: 25 * 70, h: 20 * 70, cell: 70, ox: 0, oy: 0, ft: 5, show: true, bg: '#2b2418', hasGrid: false };
+    let im = null; let px = edit ? Math.round(edit.grid.size) : 0; // pixels per square wanted on the table (advanced)
+    const P = { W: 660, H: 470 }; const cv = el('canvas', { class: 'ms-canvas' }); const g = cv.getContext('2d');
+    let vw = null, mode = 'look', box = null, dragG = null, panS = null;
+    const fitV = () => { const z = Math.min(P.W / st.w, P.H / st.h) * 0.94; vw = { z, x: (P.W - st.w * z) / 2, y: (P.H - st.h * z) / 2 }; };
+    const sizeCanvas = () => { const r = cv.getBoundingClientRect(); const w = Math.max(200, Math.round(r.width || 660)); const h = Math.round(w * 0.71); if (w !== P.W || !cv.width) { P.W = w; P.H = h; const D = window.devicePixelRatio || 1; cv.width = w * D; cv.height = h * D; fitV(); } };
+    const draw = () => {
+      if (!vw) fitV(); const D = window.devicePixelRatio || 1; g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, P.W, P.H);
+      g.fillStyle = '#0006'; g.fillRect(0, 0, P.W, P.H);
+      g.save(); g.translate(vw.x, vw.y); g.scale(vw.z, vw.z);
+      g.fillStyle = st.bg; g.fillRect(0, 0, st.w, st.h); if (im) g.drawImage(im, 0, 0, st.w, st.h);
+      const cell = st.cell; if (cell * vw.z >= 3 && (st.show || mode !== 'look' || st.hasGrid)) {
+        g.beginPath(); for (let x = ((st.ox % cell) + cell) % cell; x <= st.w + 0.01; x += cell) { g.moveTo(x, 0); g.lineTo(x, st.h); } for (let y = ((st.oy % cell) + cell) % cell; y <= st.h + 0.01; y += cell) { g.moveTo(0, y); g.lineTo(st.w, y); }
+        g.lineWidth = 1.5 / vw.z; g.strokeStyle = st.hasGrid ? 'rgba(255,40,140,.85)' : 'rgba(255,255,255,.55)'; g.stroke();
+      }
+      g.lineWidth = 2 / vw.z; g.strokeStyle = TH.p; g.strokeRect(0, 0, st.w, st.h);
+      if (box) { g.lineWidth = 2 / vw.z; g.strokeStyle = '#ffe066'; g.setLineDash([6 / vw.z, 4 / vw.z]); g.strokeRect(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1), Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0)); g.setLineDash([]); }
+      g.restore();
+      g.fillStyle = '#000a'; g.fillRect(0, P.H - 24, P.W, 24); g.fillStyle = '#fff'; g.font = '13px ' + mapFont(); g.textAlign = 'left';
+      g.fillText(({ look: 'Scroll to zoom · drag to look around', box: 'Drag a box over exactly ONE square on the picture', move: 'Drag to slide the grid until it sits on the picture\'s lines' })[mode], 8, P.H - 8);
+    };
+    const toMap = e => { const r = cv.getBoundingClientRect(); const sx = (e.clientX - r.left) * P.W / r.width, sy = (e.clientY - r.top) * P.H / r.height; return { sx, sy, x: (sx - vw.x) / vw.z, y: (sy - vw.y) / vw.z }; };
+    cv.addEventListener('pointerdown', e => { const p = toMap(e); try { cv.setPointerCapture(e.pointerId); } catch (er) { }
+      if (mode === 'box') box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; else if (mode === 'move') dragG = { x: p.x, y: p.y, ox: st.ox, oy: st.oy }; else panS = { sx: p.sx, sy: p.sy, x: vw.x, y: vw.y }; });
+    cv.addEventListener('pointermove', e => { const p = toMap(e);
+      if (box) { box.x1 = p.x; box.y1 = p.y; draw(); } else if (dragG) { st.ox = dragG.ox + (p.x - dragG.x); st.oy = dragG.oy + (p.y - dragG.y); draw(); } else if (panS) { vw.x = panS.x + p.sx - panS.sx; vw.y = panS.y + p.sy - panS.sy; draw(); } });
+    cv.addEventListener('pointerup', () => {
+      if (box) { const bw = Math.abs(box.x1 - box.x0), bh = Math.abs(box.y1 - box.y0); const b = box; box = null;
+        if (bw < 4 && bh < 4) { draw(); return toast('Drag a box around one square', true); }
+        const cell = bw && bh ? (Math.abs(bw - bh) / Math.max(bw, bh) < 0.25 ? (bw + bh) / 2 : Math.max(bw, bh)) : Math.max(bw, bh);
+        st.cell = cell; st.ox = Math.min(b.x0, b.x1); st.oy = Math.min(b.y0, b.y1); st.hasGrid = true; setMode('move'); refresh(); toast('Got it: ' + Math.round(cell * 10) / 10 + ' px per square. Slide the grid if it is a little off, or use the fine-tune buttons.'); }
+      dragG = null; panS = null; refresh();
+    });
+    cv.addEventListener('wheel', e => { e.preventDefault(); const p = toMap(e); const f = e.deltaY < 0 ? 1.15 : 1 / 1.15; vw.z *= f; vw.x = p.sx - (p.sx - vw.x) * f; vw.y = p.sy - (p.sy - vw.y) * f; draw(); }, { passive: false });
+    const modeBtns = [['look', '✋ Look around'], ['box', '▢ Mark one square'], ['move', '✥ Slide the grid']].map(([k, l]) => el('button', { class: 'small', text: l, onclick: () => setMode(k) }));
+    function setMode(k) { mode = k; modeBtns.forEach((b, i) => b.classList.toggle('primary', ['look', 'box', 'move'][i] === k)); cv.style.cursor = k === 'look' ? 'grab' : k === 'box' ? 'crosshair' : 'move'; draw(); }
+    // ---- the right-hand side ----
+    const name = el('input', { class: 'grow', value: edit ? edit.name : (o.name || 'Map') });
+    const across = el('input', { type: 'number', min: 1, max: 500, step: 'any', title: 'How many squares wide the map is' });
+    const down = el('input', { type: 'number', min: 1, max: 500, step: 'any', title: 'How many squares tall' });
+    const info = el('div', { class: 'ms-info' });
+    const ftSel = el('select', null, ...[[5, '5 ft (normal)'], [10, '10 ft'], [1, '1 ft'], [30, '30 ft'], [5280, '1 mile (travel map)'], [0, 'Other…']].map(([v, l]) => el('option', { value: v, text: l })));
+    const ftOther = el('input', { type: 'number', min: 1, max: 1000, style: 'width:70px', class: 'hidden' });
+    const showG = el('input', { type: 'checkbox' });
+    const bgI = el('input', { type: 'color', style: 'width:40px;height:26px;padding:0' });
+    const pxI = el('input', { type: 'number', min: 20, max: 400, style: 'width:80px', title: 'How many pixels each square is on the table. Bigger = sharper tokens, more zooming out.' });
+    const live = el('input', { type: 'checkbox', checked: !edit });
+    const r2 = n => Math.round(n * 100) / 100;
+    function refresh() {
+      const cols = st.w / st.cell, rows = st.h / st.cell;
+      if (document.activeElement !== across) across.value = r2(cols); if (document.activeElement !== down) down.value = r2(rows);
+      const ft = st.ft; info.textContent = r2(cols) + ' × ' + r2(rows) + ' squares' + (ft === 5280 ? ' · ' + r2(cols) + ' × ' + r2(rows) + ' miles' : ' · ' + Math.round(cols * ft) + ' × ' + Math.round(rows * ft) + ' ft') + ' · ' + r2(st.cell) + ' px per square in the picture';
+      showG.checked = st.show; bgI.value = st.bg; if (document.activeElement !== pxI) pxI.value = px || Math.round(st.cell);
+      gridQ.classList.toggle('hidden', !hasImg); yesBox.classList.toggle('hidden', st.hasGrid !== true); noBox.classList.toggle('hidden', st.hasGrid === true || (hasImg && st.hasGrid === null));
+      qBtns[0].classList.toggle('primary', st.hasGrid === true); qBtns[1].classList.toggle('primary', st.hasGrid === false);
+      draw();
+    }
+    across.oninput = () => { const n = Number(across.value); if (n > 0) { if (hasImg) { st.cell = st.w / n; } else { st.w = n * st.cell; fitV(); } refresh(); } };
+    down.oninput = () => { const n = Number(down.value); if (n > 0) { if (hasImg) { st.cell = st.h / n; } else { st.h = n * st.cell; fitV(); } refresh(); } };
+    ftSel.onchange = () => { const v = Number(ftSel.value); ftOther.classList.toggle('hidden', v !== 0); if (v) st.ft = v; else ftOther.focus(); refresh(); };
+    ftOther.oninput = () => { const v = Number(ftOther.value); if (v > 0) { st.ft = v; refresh(); } };
+    showG.onchange = () => { st.show = showG.checked; refresh(); }; bgI.oninput = () => { st.bg = bgI.value; draw(); };
+    pxI.onchange = () => { px = Math.max(20, Math.min(400, Number(pxI.value) || 0)); refresh(); };
+    { const k = [5, 10, 1, 30, 5280].includes(st.ft) ? st.ft : 0; ftSel.value = k; if (!k) { ftOther.value = st.ft; ftOther.classList.remove('hidden'); } }
+    // "does the picture have a grid?"
+    const qBtns = [el('button', { class: 'grow', text: '✓ Yes, it has squares', onclick: () => { st.hasGrid = true; st.show = false; refresh(); autoFind(true); } }),
+      el('button', { class: 'grow', text: '✗ No, add squares for me', onclick: () => { st.hasGrid = false; st.show = true; st.ox = 0; st.oy = 0; setMode('look'); refresh(); } })];
+    const gridQ = el('div', { class: 'ms-step' }, el('b', { text: 'Does the picture already have squares drawn on it?' }), el('div', { class: 'row' }, ...qBtns));
+    const status = el('div', { class: 'dim', style: 'font-size:.8rem' });
+    const autoFind = quiet => {
+      if (!im) return; const r = detectGrid(im); const kx = st.w / im.naturalWidth;
+      if (!r || r.score < 0.12) { status.textContent = 'Couldn\'t spot the squares on this picture. Use "Mark one square" and drag a box over one square.'; setMode('box'); return; }
+      st.cell = r.cell * kx; st.ox = r.ox * kx; st.oy = r.oy * kx; st.hasGrid = true;
+      status.textContent = '✨ Found squares of ' + r2(st.cell) + ' px (' + r2(st.w / st.cell) + ' across). Pink lines should sit on the picture\'s lines; zoom in to check.'; setMode('look'); refresh();
+    };
+    const nudge = (label, title, fn) => el('button', { class: 'small', text: label, title, onclick: () => { fn(); refresh(); } });
+    const yesBox = el('div', { class: 'ms-step' },
+      el('div', { class: 'row', style: 'flex-wrap:wrap' }, el('button', { class: 'pink', text: '✨ Find the squares for me', onclick: () => autoFind() }), el('span', { class: 'dim', text: 'or' }), modeBtns[1]),
+      status,
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('span', { class: 'dim', style: 'width:110px', text: 'Square size' }),
+        nudge('−−', 'Much smaller', () => { st.cell = Math.max(5, st.cell - 1); }), nudge('−', 'A little smaller', () => { st.cell = Math.max(5, st.cell - 0.1); }), nudge('+', 'A little bigger', () => { st.cell += 0.1; }), nudge('++', 'Much bigger', () => { st.cell += 1; })),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('span', { class: 'dim', style: 'width:110px', text: 'Slide the grid' }),
+        nudge('←', 'Left', () => { st.ox -= 1; }), nudge('→', 'Right', () => { st.ox += 1; }), nudge('↑', 'Up', () => { st.oy -= 1; }), nudge('↓', 'Down', () => { st.oy += 1; }), modeBtns[2]),
+      el('div', { class: 'dim', style: 'font-size:.78rem', text: 'Tip: zoom into a corner of the picture (scroll) to check the lines match; small errors add up across a big map.' }));
+    const presets = hasImg ? [10, 15, 20, 25, 30, 40, 50] : null;
+    const noBox = el('div', { class: 'ms-step' },
+      hasImg ? el('b', { text: 'How many squares across should the map be?' }) : el('b', { text: 'How big?' }),
+      hasImg ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...presets.map(n => el('button', { class: 'small ghost', text: String(n), onclick: () => { st.cell = st.w / n; refresh(); } })))
+        : el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...[['Small room', 10, 10], ['Tavern', 20, 15], ['Dungeon', 30, 20], ['Battlefield', 40, 30], ['Huge', 60, 40]].map(([l, a, b]) => el('button', { class: 'small ghost', text: l + ' ' + a + '×' + b, onclick: () => { st.w = a * st.cell; st.h = b * st.cell; fitV(); refresh(); } }))),
+      el('div', { class: 'dim', style: 'font-size:.78rem', text: hasImg ? 'The picture stays the same; this only decides how big a square is on it. A 5 ft square is about one person.' : 'You can draw on it, add tokens and fog, or upload a picture for it later.' }));
+    md.append(el('div', { class: 'ms' },
+      el('div', { class: 'ms-left' }, cv, el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, modeBtns[0], el('button', { class: 'small ghost', text: '⤢ Whole map', onclick: () => { fitV(); draw(); } }), el('div', { class: 'grow' }), info)),
+      el('div', { class: 'ms-right col' },
+        el('div', { class: 'row' }, el('label', { text: 'Name' }), name),
+        gridQ, yesBox, noBox,
+        el('div', { class: 'ms-step' }, el('div', { class: 'row' }, el('label', { text: 'Squares' }), across, el('span', { text: '×' }), down),
+          el('div', { class: 'row' }, el('label', { text: '1 square =' }), ftSel, ftOther),
+          el('label', { class: 'row' }, showG, 'Draw grid lines on the table', el('div', { class: 'grow' }), hasImg ? null : el('span', { class: 'dim', text: 'Ground' }), hasImg ? null : bgI)),
+        el('details', { class: 'ms-adv' }, el('summary', { text: 'More options' }),
+          el('div', { class: 'row' }, el('span', { class: 'grow', text: 'Pixels per square on the table' }), pxI),
+          el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...[[50, '50'], [70, '70 (Roll20)'], [100, '100'], [140, '140']].map(([v, l]) => el('button', { class: 'small ghost', text: l, onclick: () => { px = v; refresh(); } }))),
+          el('div', { class: 'dim', style: 'font-size:.78rem', text: 'Leave this alone unless you want Roll20-style sizing. It rescales the whole map (picture, grid and tokens) so each square is this many pixels.' }),
+          hasImg ? el('label', { class: 'row' }, el('span', { class: 'grow', text: 'Ground colour (around the picture)' }), bgI) : null),
+        edit ? null : el('label', { class: 'row' }, live, 'Show it to the players right away'),
+        el('div', { class: 'row', style: 'margin-top:8px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
+          el('button', { class: 'primary', style: 'padding:10px 22px', text: edit ? '✓ Save map' : 'Create map', onclick: save })))));
+    function save() {
+      if (hasImg && st.hasGrid === null && !edit) { st.hasGrid = false; }
+      const k = px && Math.abs(px - st.cell) > 0.01 ? px / st.cell : 1;
+      const cell = st.cell * k, w = st.w * k, h = st.h * k; const ox = (((st.ox % st.cell) + st.cell) % st.cell) * k, oy = (((st.oy % st.cell) + st.cell) % st.cell) * k;
+      const nm = name.value.trim() || 'Map';
+      if (w > 20000 || h > 20000) return toast('That makes the map ' + Math.round(w) + ' × ' + Math.round(h) + ' px, which is too big. Use fewer pixels per square (More options).', true);
+      if (cell < 8) return toast('The squares are too small. Use more pixels per square (More options).', true);
+      if (edit) {
+        const patch = { name: nm, w, h, grid: { size: cell, ox, oy, ft: st.ft, show: st.show }, bg: st.bg }; if (Math.abs(k - 1) > 0.0001) patch.scaleTokens = k;
+        request({ type: 'map.update', id: edit.id, patch }); if (views[edit.id]) delete views[edit.id]; setTimeout(() => fitView(true), 80);
+        closeModal(); toast('Map saved: ' + r2(w / cell) + ' × ' + r2(h / cell) + ' squares');
+      } else {
+        wantNewMapView = nm;
+        request({ type: 'map.add', name: nm, img: o.img || '', w, h, grid: cell, ox, oy, ft: st.ft, show: st.show, bg: st.bg, activate: live.checked });
+        closeModal(); toast('Map added' + (live.checked ? ' and shown to the players' : ''));
+      }
+    }
+    const start = () => { sizeCanvas(); setMode('look'); refresh(); };
+    const src = edit ? edit.img : o.img;
+    if (src) { const i2 = new Image(); i2.onload = () => { im = i2; if (!edit) { st.w = o.w || i2.naturalWidth; st.h = o.h || i2.naturalHeight; st.cell = st.w / 25; fitV(); } refresh(); }; i2.src = src; }
+    requestAnimationFrame(start);
   }
   // line up the grid with a grid that is already drawn on the map picture
   function openAlignGrid(m) {
@@ -956,7 +1123,7 @@
     const box = $('#sheetsPane'); box.textContent = '';
     box.append(el('div', { class: 'row' },
       el('button', { class: 'primary grow', text: '+ New character', onclick: () => newSheet('pc') }),
-      el('button', { class: 'pink grow', text: '⇩ Import', title: 'Load a character file (.json) saved from Table Forge', onclick: importCharacterFile })),
+      el('button', { class: 'pink grow', text: '⇩ Import', title: 'Load a character from Table Forge or Roll20', onclick: importCharacterFile })),
       el('button', { text: '📦 Add from my library', title: 'Characters and NPCs you saved, from any game', onclick: openVaultPicker }));
     if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'grow', text: '+ New NPC', onclick: () => newSheet('npc') }), el('button', { class: 'grow', text: '+ New monster', onclick: () => newSheet('monster') })),
       el('button', { class: 'pink', text: '🐉 Monster library (core rules + homebrew)', onclick: openNpcLibrary }));
@@ -970,8 +1137,27 @@
         el('div', { class: 'grow', style: 'min-width:0' }, el('div', { style: 'font-weight:700', text: s.name }),
           el('div', { class: 'dim', style: 'font-size:13px', text: sub + ' · ' + (s.ownerId ? playerName(s.ownerId) : 'DM only') + ' · AC ' + s.ac + ' · ' + (canEditSheet(s) ? s.hp.cur + '/' + N.hpMax(s, ED()) + ' HP' : st.label) })),
         el('button', { class: 'small', text: 'Open', onclick: () => openSheetModal(s.id) }),
-        (canEditSheet(s) && activeMap()) ? el('button', { class: 'small ghost', text: 'Place', title: 'Put a token for this character on the map', onclick: () => placeToken({ name: s.name, color: s.ownerId ? playerColor(s.ownerId) : '#b33a3a', sheetId: s.id, size: sizeSquares(s.size) }) }) : null));
+        (canEditSheet(s) && activeMap()) ? (() => { const here = Object.values(activeMap().tokens).some(t => t.sheetId === s.id) && s.kind === 'pc';
+          return el('button', { class: 'small ghost', text: here ? 'Find' : 'Place', title: here ? 'Already on the map: jump to the token' : 'Put a token for this character on the map', onclick: () => placeSheetToken(s) }); })() : null));
     }
+  }
+  // put a character's token on the map; a player character only ever gets one token per map (if it's there already, jump to it)
+  function placeSheetToken(s, extra) {
+    const m = activeMap(); if (!m || !s) return toast('Show a map first', true);
+    const mine = Object.values(m.tokens).filter(t => t.sheetId === s.id);
+    if (mine.length && s.kind === 'pc') { focusToken(mine[0]); return toast(s.name + ' is already on this map'); }
+    const t = Object.assign({ name: s.name, color: s.ownerId ? playerColor(s.ownerId) : '#b33a3a', sheetId: s.id, size: sizeSquares(s.size), img: s.portrait || '' }, extra || {});
+    if (mine.length) { const names = new Set(Object.values(m.tokens).map(x => x.name)); let i = mine.length + 1; while (names.has(s.name + ' ' + i)) i++; t.name = s.name + ' ' + i; }
+    placeToken(t);
+  }
+  // centre the view on a token and select it
+  function focusToken(t) {
+    const m = activeMap(); if (!m || !t) return; if (isPhone()) selectTab('map');
+    const v = view(), p = t.size * m.grid.size; v.x = W / 2 - (t.x + p / 2) * v.z; v.y = H / 2 - (t.y + p / 2) * v.z; selected = t.id; draw(); renderTokenHud();
+  }
+  // a character's picture changed: give its tokens the same picture
+  function sheetTokenPics(sheetId, img) {
+    for (const m of Object.values(S.maps)) for (const t of Object.values(m.tokens)) if (t.sheetId === sheetId && t.img !== img && (isGM() || t.ownerId === me.id)) request({ type: 'token.update', mapId: m.id, id: t.id, patch: { img } });
   }
   function sizeSquares(sz) { return ({ Tiny: 0.5, Small: 1, Medium: 1, Large: 2, Huge: 3, Gargantuan: 4 })[sz] || 1; }
   function newSheet(kind) {
@@ -991,6 +1177,14 @@
     ov.appendChild(m); document.body.appendChild(ov); return m;
   }
   function closeModal() { const o = $('#overlay'); if (o) o.remove(); openSheet = null; }
+  // a second window on top of the current one (e.g. the token maker over a character sheet); closing it leaves the one below open
+  function layer(title, wide) {
+    closeLayer();
+    const ov = el('div', { class: 'overlay layer2', id: 'overlay2', onclick: e => { if (e.target.id === 'overlay2') closeLayer(); } });
+    const m = el('div', { class: 'modal frame' + (wide ? ' wide' : '') }, el('button', { class: 'small ghost x', text: '✕', onclick: closeLayer }), el('h2', { text: title }));
+    ov.appendChild(m); document.body.appendChild(ov); return m;
+  }
+  function closeLayer() { const o = $('#overlay2'); if (o) o.remove(); }
 
   // ================= CHARACTER SHEET (D&D 5e) =================
   let openSheet = null; // draft being edited
@@ -1002,7 +1196,7 @@
     if (ov.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return; // they're typing
     openSheet = N.clone(fresh); renderSheetModal(false);
   }
-  function saveSheetSoon() { clearTimeout(sheetSaveTimer); const snap = N.clone(openSheet); sheetSaveTimer = setTimeout(() => request({ type: 'sheet.upsert', sheet: snap }), 400); }
+  function saveSheetSoon() { if (!openSheet) return; clearTimeout(sheetSaveTimer); const snap = N.clone(openSheet); sheetSaveTimer = setTimeout(() => request({ type: 'sheet.upsert', sheet: snap }), 400); }
   let sheetTab = 'main';
   const ADV_KEY = 'tf-adv';
   // the advantage switch shown on the sheet: −1 disadvantage, 0 normal, 1 advantage (resets after each roll unless locked)
@@ -1032,8 +1226,12 @@
     const lbl = (t, c) => el('label', { text: t, class: c || '' });
 
     // ---- header ----
-    const portrait = el('div', { class: 'portrait', title: ed ? 'Click to change picture' : '', style: s.portrait ? 'background-image:url("' + s.portrait.replace(/"/g, '%22') + '")' : '', onclick: () => { if (ed) pickImage(400, u => { s.portrait = u; saveSheetSoon(); renderSheetModal(false); }); } }, s.portrait ? '' : (ed ? 'Click to add picture' : ''));
-    const portraitBox = ed ? el('div', { class: 'col', style: 'gap:4px;align-items:center' }, portrait, el('button', { class: 'small ghost', text: '🪙 Token maker', onclick: () => openTokenMaker(u => { s.portrait = u; saveSheetSoon(); renderSheetModal(false); }, { src: s.portrait || '' }) })) : portrait;
+    const portrait = el('div', { class: 'portrait', title: ed ? 'Click to change picture' : '', style: s.portrait ? 'background-image:url("' + s.portrait.replace(/"/g, '%22') + '")' : '', onclick: () => { if (ed) pickImage(400, u => setPic(u)); } }, s.portrait ? '' : (ed ? 'Click to add picture' : ''));
+    const setPic = u => { const cur = openSheet || s; cur.portrait = u; openSheet = cur; saveSheetSoon(); sheetTokenPics(cur.id, u); renderSheetModal(false); };
+    const onMap = activeMap() && Object.values(activeMap().tokens).some(t => t.sheetId === s.id);
+    const portraitBox = canEd ? el('div', { class: 'col', style: 'gap:4px;align-items:center' }, portrait,
+      ed ? el('button', { class: 'small ghost', text: '🪙 Make token', title: 'Turn a picture into a round token. It becomes this character\'s picture and its token on the map.', onclick: () => openTokenMaker(setPic, { src: s.portrait || '', name: s.name, saveLabel: '✓ Use for ' + (s.name || 'this character') }) }) : null,
+      activeMap() && S.sheets[s.id] ? el('button', { class: 'small ' + (onMap ? 'ghost' : 'primary'), text: onMap ? '📍 Find on map' : '📍 Put on map', title: onMap ? 'This character already has a token here; jump to it' : 'Put this character\'s token on the map', onclick: () => { closeModal(); placeSheetToken(S.sheets[s.id]); } }) : null) : portrait;
     const kindSel = isGM() ? el('select', { disabled: !ed, onchange: change(v => { s.kind = v; }) }, ...[['pc', 'Player character'], ['npc', 'NPC'], ['monster', 'Monster']].map(([k, l]) => el('option', { value: k, text: l, selected: s.kind === k }))) : null;
     const classList = el('datalist', { id: 'tfClasses' }, ...N.CLASSES.map(c => el('option', { value: c })));
     const idRow = s.kind === 'monster'
@@ -1049,7 +1247,7 @@
         el('div', { class: 'row', style: 'flex-wrap:wrap' },
           isGM() ? lbl('Owner') : null,
           isGM() ? el('select', { disabled: !ed, onchange: e => { s.ownerId = e.target.value || null; if (s.ownerId && s.kind !== 'pc') s.kind = 'pc'; request({ type: 'sheet.upsert', sheet: N.clone(s) }); } }, el('option', { value: '', text: 'DM only' }), ...Object.values(S.players).map(p => el('option', { value: p.id, text: p.name, selected: p.id === s.ownerId }))) : el('span', { class: 'dim', text: 'Player: ' + (s.ownerId ? playerName(s.ownerId) : 'DM') }),
-          kindSel, s.source ? el('span', { class: 'dim', style: 'font-size:.75rem', text: 'From ' + s.source.site }) : null)),
+          kindSel, s.source ? el('span', { class: 'dim', style: 'font-size:.75rem', text: 'From ' + (s.source.site || s.source.from || 'another app') }) : null)),
       el('div', { class: 'wallets' },
         wallet('Armor Class', inp(s.ac, v => { s.ac = v; }, { type: 'number', class: 'wv' }), 'var(--p)'),
         wallet('Hit Points', el('div', { class: 'row', style: 'gap:2px;justify-content:center' }, inp(s.hp.cur, v => { s.hp.cur = v; if (v > 0) s.deathSaves = { s: 0, f: 0 }; }, { type: 'number', class: 'wv', style: 'width:64px' }), el('span', { text: '/' }), inp(s.hp.max, v => { s.hp.max = v; }, { type: 'number', class: 'wv', style: 'width:64px' })), N.hpStatus(s, E).level >= 2 ? 'var(--red)' : 'var(--green)', N.hpStatus(s, E).label + (ex.hpHalf ? ' · max halved' : '')),
@@ -1278,17 +1476,34 @@
 
   // ================= IMPORT CHARACTERS =================
   function importCharacterFile() {
-    const inp = el('input', { type: 'file', accept: '.json,application/json' });
-    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { handleIncomingCharacter(JSON.parse(await f.text())); } catch (e) { toast("That file couldn't be read: " + e.message, true); } };
-    inp.click();
+    const m = modal('⇩ Import a character');
+    const inp = el('input', { type: 'file', accept: '.json,application/json,.txt', multiple: true, class: 'hidden' });
+    const ta = el('textarea', { rows: 5, placeholder: '…or paste the file\'s text here', style: 'width:100%;font-family:monospace;font-size:12px' });
+    const go = async objs => { const out = []; for (const o of objs) { try { out.push(...N.importSheets(o)); } catch (e) { toast(e.message, true); } } if (out.length) handleIncomingCharacter(out); };
+    inp.onchange = async () => { const objs = []; for (const f of inp.files) { try { objs.push(JSON.parse(await f.text())); } catch (e) { toast('"' + f.name + '" couldn\'t be read: it isn\'t a character file', true); } } go(objs); };
+    m.append(el('p', { text: 'Bring in characters from:' }),
+      el('ul', { class: 'dim', style: 'margin:0 0 8px 18px;line-height:1.6' },
+        el('li', { text: 'Table Forge (a character you exported, or a library file)' }),
+        el('li', null, el('b', { text: 'Roll20' }), ' — the "D&D 5E by Roll20" sheet. Roll20 has no export button of its own, so use the free ', el('b', { text: 'VTT Enhancement Suite' }), ' browser extension: open the character in Roll20 and click its ', el('b', { text: 'Export' }), ' button at the top of the sheet. That saves a .json file to pick here. Character export files from Roll20 API scripts work too.'),
+        el('li', { text: 'D&D 5e API monster files (dnd5eapi.co)' })),
+      el('button', { class: 'primary', style: 'width:100%', text: '📂 Pick a file…', onclick: () => inp.click() }), inp, ta,
+      el('div', { class: 'row', style: 'margin-top:6px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
+        el('button', { class: 'pink', text: 'Import pasted text', onclick: () => { const t = ta.value.trim(); if (!t) return toast('Paste the file\'s text first', true); let o; try { o = JSON.parse(t); } catch (e) { return toast('That text isn\'t a character file (it should start with { )', true); } go([o]); } })));
   }
   function handleIncomingCharacter(obj) {
-    let sh; try { sh = N.importSheet(obj); } catch (e) { toast(e.message, true); return; }
-    const m = modal('Add ' + sh.name + '?');
-    m.append(el('div', { class: 'row' }, sh.portrait ? el('div', { class: 'avatar', style: 'width:64px;height:64px;background-image:url("' + sh.portrait.replace(/"/g, '%22') + '")' }) : null,
-      el('div', null, el('div', { style: 'font-size:20px;font-weight:700', text: sh.name }), el('div', { class: 'dim', text: [sh.species, sh.cls && sh.cls + ' ' + sh.level, sh.kind === 'monster' && 'CR ' + sh.cr].filter(Boolean).join(' · ') + ' · AC ' + sh.ac + ' · ' + sh.hp.max + ' HP' }))),
-      el('p', { class: 'mono', style: 'font-size:14px', text: N.ABILS.map(a => a + ' ' + N.abilScore(sh, a)).join('  ') }),
-      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Add to game', onclick: () => { sh.id = undefined; if (!isGM() || sh.kind === 'pc') sh.ownerId = me.id; request({ type: 'sheet.upsert', sheet: sh }); closeModal(); toast(sh.name + ' added!'); selectTab('sheets'); } })));
+    let list; try { list = Array.isArray(obj) && obj.length && obj[0] && obj[0].abil ? obj : N.importSheets(obj); } catch (e) { toast(e.message, true); return; }
+    const m = modal(list.length === 1 ? 'Add ' + list[0].name + '?' : 'Add ' + list.length + ' characters?');
+    const picks = list.map(() => el('input', { type: 'checkbox', checked: true }));
+    for (const [i, sh] of list.entries()) m.append(el(list.length > 1 ? 'label' : 'div', { class: 'row importrow', style: 'align-items:center;margin-bottom:8px' }, list.length > 1 ? picks[i] : null,
+      el('div', { class: 'avatar', style: 'width:56px;height:56px;flex:none;' + (sh.portrait ? 'background-image:url("' + sh.portrait.replace(/"/g, '%22') + '")' : '') }, sh.portrait ? '' : (sh.name[0] || '?').toUpperCase()),
+      el('div', null, el('div', { style: 'font-size:18px;font-weight:700', text: sh.name + (sh.source && sh.source.from === 'roll20' ? '  (from Roll20)' : '') }),
+        el('div', { class: 'dim', text: [sh.species, sh.cls && sh.cls + (/\d/.test(sh.cls) ? '' : ' ' + sh.level), sh.kind === 'monster' && sh.cr && 'CR ' + sh.cr].filter(Boolean).join(' · ') + ' · AC ' + sh.ac + ' · ' + sh.hp.max + ' HP' },),
+        el('div', { class: 'mono dim', style: 'font-size:12px', text: N.ABILS.map(a => a + ' ' + N.abilScore(sh, a)).join('  ') + ' · ' + sh.attacks.length + ' attacks · ' + sh.spells.length + ' spells · ' + sh.inventory.length + ' items' }))));
+    if (list.some(sh => sh.source && sh.source.from === 'roll20')) m.append(el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Check the sheet after importing: Roll20 macros and custom roll formulas don\'t come across, and anything the sheet worked out with its own formulas is recalculated by Table Forge.' }));
+    m.append(el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }), el('button', { class: 'primary', text: 'Add to game', onclick: () => {
+      let n = 0;
+      for (const [i, sh] of list.entries()) { if (list.length > 1 && !picks[i].checked) continue; sh.id = undefined; if (!isGM() || sh.kind === 'pc') sh.ownerId = me.id; else sh.ownerId = null; if (!isGM()) sh.kind = 'pc'; request({ type: 'sheet.upsert', sheet: sh }); n++; }
+      closeModal(); toast(n === 1 ? list[0].name + ' added!' : n + ' characters added!'); selectTab('sheets'); } })));
   }
   function checkPendingImport() { }
 

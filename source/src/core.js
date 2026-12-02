@@ -539,7 +539,12 @@
         const m = newMap(req.name, isImg(req.img) ? req.img : '', clamp(req.w, 50, 20000), clamp(req.h, 50, 20000));
         if (req.grid) m.grid.size = clamp(req.grid, 8, 1000);
         if (req.ft) m.grid.ft = clamp(req.ft, 1, 1000);
-        out.ops.push({ type: 'map.add', map: m }); return out;
+        if (req.ox !== undefined) m.grid.ox = clamp(req.ox, -1000, 1000); if (req.oy !== undefined) m.grid.oy = clamp(req.oy, -1000, 1000);
+        if (req.show !== undefined) m.grid.show = !!req.show;
+        if (req.bg && /^#[0-9a-f]{6}$/i.test(req.bg)) m.bg = req.bg;
+        out.ops.push({ type: 'map.add', map: m });
+        if (req.activate) out.ops.push({ type: 'map.activate', id: m.id, everyone: !!req.everyone });
+        return out;
       }
       case 'map.update': {
         if (!isGM || !state.maps[req.id]) return deny();
@@ -592,6 +597,7 @@
         let ownerId = null;
         if (t.sheetId && state.sheets[t.sheetId]) ownerId = state.sheets[t.sheetId].ownerId || null;
         if (!isGM) { if (!t.sheetId || !state.sheets[t.sheetId] || state.sheets[t.sheetId].ownerId !== sender.id) return deny('You can only place your own character'); if (req.mapId !== mapFor(state, sender.id)) return deny(); }
+        if (t.sheetId && state.sheets[t.sheetId] && state.sheets[t.sheetId].kind === 'pc' && Object.values(m.tokens).some(x => x.sheetId === t.sheetId)) return deny(str(state.sheets[t.sheetId].name, 80) + ' is already on this map');
         const tok = sanitizeToken(Object.assign({}, t, { id: uid() }), ownerId);
         if (!isGM) tok.hidden = false;
         out.ops.push({ type: 'token.add', mapId: req.mapId, token: tok }); return out;
@@ -636,6 +642,7 @@
         out.ops.push({ type: 'token.delete', mapId: req.mapId, id: req.id }); return out;
       }
       case 'sheet.upsert': {
+        if (!req.sheet || typeof req.sheet !== 'object') return deny('Nothing to save');
         const s = req.sheet || {}; const existing = s.id && state.sheets[s.id];
         if (existing && !isGM && existing.ownerId !== sender.id) return deny('Not your character');
         const clean = sanitizeSheet(s);
@@ -1042,11 +1049,154 @@
     const m = String((sh && sh.senses) || '').match(/(?:darkvision|blindsight|truesight)\s*(\d+)/i); return m ? Number(m[1]) : 0;
   }
   // a character saved from this app, or a plain JSON sheet
+  // ---- Roll20 characters (the "D&D 5E by Roll20" sheet), as exported by the VTT Enhancement Suite
+  // browser extension or the character-export API scripts: a list of { name, current, max } attributes.
+  function roll20Chars(obj) {
+    if (!obj || typeof obj !== 'object') return [];
+    if (Array.isArray(obj)) return obj.flatMap(roll20Chars);
+    if (Array.isArray(obj.characters)) return obj.characters.flatMap(roll20Chars);
+    if (obj.character && typeof obj.character === 'object') return roll20Chars(Object.assign({}, obj.character, { avatar: obj.character.avatar || obj.avatar }));
+    if (Array.isArray(obj.attribs) || Array.isArray(obj.attributes)) return [obj];
+    return [];
+  }
+  const R20_SKILLS = { acrobatics: 'acrobatics', animal_handling: 'animal', arcana: 'arcana', athletics: 'athletics', deception: 'deception', history: 'history', insight: 'insight', intimidation: 'intimidation', investigation: 'investigation',
+    medicine: 'medicine', nature: 'nature', perception: 'perception', performance: 'performance', persuasion: 'persuasion', religion: 'religion', sleight_of_hand: 'sleight', stealth: 'stealth', survival: 'survival' };
+  const R20_ABIL = { strength: 'STR', dexterity: 'DEX', constitution: 'CON', intelligence: 'INT', wisdom: 'WIS', charisma: 'CHA' };
+  function fromRoll20(c) {
+    const list = c.attribs || c.attributes || [];
+    const A = {}; const rows = {};
+    for (const a of list) {
+      if (!a || a.name == null) continue; const name = String(a.name); const v = { cur: a.current == null ? '' : String(a.current), max: a.max == null ? '' : String(a.max) };
+      const m = name.match(/^repeating_([^_]+)_(-[A-Za-z0-9_-]{19})_(.+)$/) || name.match(/^repeating_([^_]+)_([^_]+)_(.+)$/);
+      if (m) { const sec = m[1].toLowerCase(); (rows[sec] = rows[sec] || {}); const r = (rows[sec][m[2]] = rows[sec][m[2]] || { _id: m[2] }); r[m[3].toLowerCase()] = v.cur; r[m[3].toLowerCase() + '#max'] = v.max; }
+      else A[name.toLowerCase()] = v;
+    }
+    const g = k => (A[k] ? A[k].cur : ''), gm = k => (A[k] ? A[k].max : '');
+    const n = (k, d) => { const x = parseFloat(String(g(k)).replace(/[^\d.+-]/g, '')); return isFinite(x) ? x : (d === undefined ? 0 : d); };
+    const on = v => /^(1|on|true)$/i.test(String(v || '').trim()) || /\{\{\w+=1\}\}/.test(String(v || ''));
+    const hasPb = v => /pb|^\(?\s*[1-9]/i.test(String(v || '').trim()) && !/^0$/.test(String(v || '').trim());
+    const abilOf = v => { v = String(v || '').toLowerCase(); for (const k in R20_ABIL) if (v.includes(k)) return R20_ABIL[k]; if (v.includes('spell')) return 'spell'; return ''; };
+    const plainText = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, '\n\n').trim();
+    const rowsOf = sec => Object.values(rows[sec] || {});
+    const isNpc = on(g('npc'));
+    const s = blankSheet(null, isNpc ? 'monster' : 'pc');
+    s.name = str(c.name || g('character_name') || g('npc_name') || 'Roll20 character', 80);
+    if (isImg(c.avatar) && /^https:/.test(c.avatar)) s.portrait = String(c.avatar).replace(/\?\d+$/, '');
+    for (const k in R20_ABIL) { const sc = n(k, n(k + '_base', 10)); s.abil[R20_ABIL[k]].score = clamp(sc, 0, 40); }
+    const scoreMod = a => Math.floor((s.abil[a].score - 10) / 2);
+    // level, class, species
+    let lvl = n('level', n('base_level', 1));
+    const classes = []; if (g('class')) classes.push(g('class') + (g('base_level') ? ' ' + g('base_level') : ''));
+    for (let i = 1; i <= 3; i++) if (on(g('multiclass' + i + '_flag')) && g('multiclass' + i)) classes.push(g('multiclass' + i) + ' ' + (g('multiclass' + i + '_lvl') || 1));
+    if (isNpc) {
+      s.cr = str(g('npc_challenge'), 8); s.ctype = str(g('npc_type'), 60);
+      const sz = (String(g('npc_type')).match(/\b(Tiny|Small|Medium|Large|Huge|Gargantuan)\b/i) || [])[1]; if (sz) s.size = sz[0].toUpperCase() + sz.slice(1).toLowerCase();
+      if (n('npc_pb', 0)) s.profOverride = n('npc_pb');
+      else if (s.cr) s.profOverride = profFromCR(s.cr);
+    } else {
+      s.cls = str(classes.length > 1 ? classes.join(' / ') : (g('class') || (g('class_display').replace(/\s*\d+\s*$/, ''))), 80);
+      s.subclass = str(g('subclass'), 60); s.species = str(g('race_display') || g('race') || g('subrace'), 60);
+      s.background = str(g('background'), 60); s.alignment = str(g('alignment'), 40); s.xp = clamp(n('experience', 0), 0, 1e9);
+    }
+    s.level = clamp(lvl || 1, 1, 30);
+    // hit points, AC, speed
+    const hpMax = Number(gm('hp')) || n('hp_max', 0) || n('hp', 10);
+    s.hp = { max: clamp(hpMax, 0, 99999), cur: clamp(g('hp') === '' ? hpMax : n('hp'), -99999, 99999), temp: clamp(n('hp_temp', 0), 0, 99999) };
+    s.ac = clamp(isNpc ? n('npc_ac', n('ac', 10)) : n('ac', 10), 0, 50);
+    const sp = isNpc ? g('npc_speed') : g('speed');
+    s.speed = clamp(parseInt(String(sp).match(/\d+/) || 30, 10), 0, 500); if (/,|fly|swim|climb|burrow/i.test(sp)) s.speedText = str(sp, 80);
+    if (isNpc) s.hitDice = str(g('npc_hpformula'), 40);
+    else { const hd = n('hitdietype', HIT_DIE[s.cls] || 8); s.hitDice = s.level + 'd' + hd; s.hitDiceLeft = clamp(g('hit_dice') === '' ? s.level : n('hit_dice'), 0, 40); }
+    const pb = s.profOverride != null ? s.profOverride : profBonus(s);
+    // saving throws
+    for (const k in R20_ABIL) {
+      const a = R20_ABIL[k], short = k.slice(0, 3);
+      if (isNpc) { const raw = g('npc_' + short + '_save_base') || g('npc_' + short + '_save'); if (raw !== '' && isFinite(parseFloat(raw))) { s.abil[a].save = true; s.abil[a].saveBonus = clamp(parseFloat(raw) - scoreMod(a) - pb, -20, 20); } }
+      else if (hasPb(g(k + '_save_prof'))) s.abil[a].save = true;
+    }
+    // skills
+    for (const k in R20_SKILLS) {
+      const key = R20_SKILLS[k]; const sk = SKILLS.find(x => x[0] === key);
+      if (isNpc) { const raw = g('npc_' + k + '_base') || g('npc_' + k); if (raw !== '' && isFinite(parseFloat(raw))) { const v = parseFloat(raw); const base = scoreMod(sk[2]); s.skills[key] = v - base >= pb * 2 ? 2 : 1; const diff = v - base - pb * s.skills[key]; if (diff) s.skillBonus[key] = clamp(diff, -20, 20); } }
+      else if (hasPb(g(k + '_prof'))) s.skills[key] = n(k + '_type', 1) >= 2 ? 2 : 1;
+    }
+    if (!isNpc && /jack/i.test(g('jack_of_all_trades'))) s.jack = true;
+    // senses, languages, defences
+    if (isNpc) {
+      s.senses = str(g('npc_senses'), 200); s.languages = str(g('npc_languages'), 200);
+      s.resist = str(g('npc_resistances'), 200); s.immune = str(g('npc_immunities'), 200); s.vuln = str(g('npc_vulnerabilities'), 200); s.condImmune = str(g('npc_condition_immunities'), 200);
+    } else {
+      const profs = rowsOf('proficiencies'); const langs = profs.filter(p => /lang/i.test(p.prof_type)).map(p => p.name).filter(Boolean);
+      const other = profs.filter(p => !/lang/i.test(p.prof_type)).map(p => p.name).filter(Boolean).concat(rowsOf('tool').map(t => t.toolname).filter(Boolean));
+      s.languages = str(langs.join(', '), 200); s.profsText = str(other.join(', '), 1000);
+      if (on(g('inspiration'))) s.inspiration = true;
+      s.deathSaves = { s: [1, 2, 3].filter(i => on(g('deathsave_succ' + i))).length, f: [1, 2, 3].filter(i => on(g('deathsave_fail' + i))).length };
+    }
+    // attacks
+    for (const r of rowsOf('attack')) {
+      if (!r.atkname) continue;
+      const ab = abilOf(r.atkattr_base); const dmgAb = abilOf(r.dmgattr);
+      let dmg = String(r.dmgbase || '').trim(); const dm = parseInt(r.dmgmod, 10); if (dm) dmg += (dm > 0 ? '+' : '') + dm;
+      const notes = [r.dmg2base && on(r.dmg2flag !== undefined ? r.dmg2flag : '1') ? '+' + r.dmg2base + ' ' + (r.dmg2type || '') : '', plainText(r.atk_desc)].filter(Boolean).join(' · ');
+      const a = { name: str(r.atkname, 80), ability: ab || 'none', prof: hasPb(r.atkprofflag), bonus: clamp(parseInt(r.atkmagic, 10) || 0, -20, 30), damage: str(dmg, 60), type: str(String(r.dmgtype || '').toLowerCase(), 30),
+        range: str(r.atkrange, 30), notes: str(notes, 500), addMod: !!dmgAb, mastery: '', critOn: clamp(parseInt(r.atkcritrange, 10) || 20, 2, 20), ammo: '', save: on(r.saveflag) ? str((abilOf(r.saveattr) || 'DEX') + ' save', 40) : '' };
+      if (!ab) { const fixed = parseInt(String(r.atkbonus || '').replace(/[^\d+-]/g, ''), 10); if (isFinite(fixed)) { a.fixedHit = clamp(fixed, -20, 40); a.prof = false; } }
+      s.attacks.push(a);
+    }
+    // NPC actions and traits
+    const npcSecs = [['npcaction', 'action'], ['npcbonusaction', 'bonus'], ['npcreaction', 'reaction'], ['npcaction-l', 'legendary']];
+    for (const [sec, kind] of npcSecs) for (const r of rowsOf(sec)) {
+      if (!r.name) continue;
+      const desc = plainText(r.description || r.desc || '');
+      if (on(r.attack_flag) && r.attack_damage) {
+        const extra = r.attack_damage2 ? ' +' + r.attack_damage2 + ' ' + (r.attack_damagetype2 || '') : '';
+        s.attacks.push({ name: str(r.name, 80), ability: 'none', prof: false, addMod: false, fixedHit: clamp(parseInt(r.attack_tohit, 10) || 0, -20, 40), bonus: 0, damage: str(r.attack_damage, 60), type: str(String(r.attack_damagetype || '').toLowerCase(), 30),
+          range: str(String(r.attack_range || '5').replace(/\s*ft\.?/i, ''), 30), notes: str((extra + ' ' + desc).trim(), 500), mastery: '', critOn: 20, ammo: '', save: '' });
+      } else s.features.push({ name: str(r.name, 100), text: str(desc, 4000), kind });
+    }
+    for (const r of rowsOf('npctrait')) if (r.name) s.features.push({ name: str(r.name, 100), text: str(plainText(r.description || r.desc), 4000), kind: 'trait' });
+    for (const r of rowsOf('traits')) if (r.name) s.features.push({ name: str(r.name, 100), text: str(plainText(r.description), 4000), kind: /racial|species/i.test(r.source) ? 'trait' : /feat/i.test(r.source) ? 'feat' : '' });
+    // spells
+    const sa = abilOf(g('spellcasting_ability')); if (sa && sa !== 'spell') s.spellcasting.ability = sa;
+    for (let i = 1; i <= 9; i++) { const tot = n('lvl' + i + '_slots_total', 0); if (tot > 0) { const left = g('lvl' + i + '_slots_expended') === '' ? tot : n('lvl' + i + '_slots_expended'); s.spellcasting.slots[i] = { max: clamp(tot, 0, 20), used: clamp(tot - left, 0, 20) }; } }
+    for (const sec of Object.keys(rows).filter(k => /^spell-/.test(k))) for (const r of rowsOf(sec)) {
+      if (!r.spellname) continue;
+      const lv = /cantrip/i.test(sec) || /cantrip/i.test(r.spelllevel) ? 0 : clamp(parseInt(r.spelllevel, 10) || parseInt(sec.slice(6), 10) || 0, 0, 9);
+      const bits = [r.spellschool && (r.spellschool[0].toUpperCase() + r.spellschool.slice(1)), r.spellcastingtime && 'Casting time: ' + r.spellcastingtime, r.spellrange && 'Range: ' + r.spellrange, r.spelltarget && 'Target: ' + r.spelltarget,
+        r.spellcomp && 'Components: ' + [on(r.spellcomp_v) || /v/i.test(r.spellcomp) ? 'V' : '', on(r.spellcomp_s) || /s/i.test(r.spellcomp) ? 'S' : '', r.spellcomp_materials ? 'M (' + r.spellcomp_materials + ')' : ''].filter(Boolean).join(', '),
+        r.spellduration && 'Duration: ' + r.spellduration].filter(Boolean).join(' · ');
+      s.spells.push({ name: str(r.spellname, 80), level: lv, prepared: lv === 0 || on(r.spellprepared), ritual: on(r.spellritual), conc: on(r.spellconcentration),
+        notes: str([bits, plainText(r.spelldescription), r.spellathigherlevels ? 'At higher levels: ' + plainText(r.spellathigherlevels) : ''].filter(Boolean).join('\n\n'), 2000) });
+    }
+    // resources
+    const res = (name, cur, max) => { if (name && (max || cur)) s.resources.push({ name: str(name, 60), max: clamp(max || cur, 0, 999), cur: clamp(cur, 0, 999), reset: 'long' }); };
+    res(g('class_resource_name'), n('class_resource', 0), Number(gm('class_resource')) || 0);
+    res(g('other_resource_name'), n('other_resource', 0), Number(gm('other_resource')) || 0);
+    for (const r of rowsOf('resource')) { res(r.resource_left_name, parseFloat(r.resource_left) || 0, parseFloat(r['resource_left#max']) || 0); res(r.resource_right_name, parseFloat(r.resource_right) || 0, parseFloat(r['resource_right#max']) || 0); }
+    // inventory and money
+    for (const r of rowsOf('inventory')) if (r.itemname) s.inventory.push({ name: str(r.itemname, 100), qty: clamp(r.itemcount === undefined || r.itemcount === '' ? 1 : parseFloat(r.itemcount) || 0, 0, 99999), equipped: on(r.equipped),
+      notes: str([r.itemweight ? r.itemweight + ' lb' : '', r.itemproperties, plainText(r.itemcontent)].filter(Boolean).join(' · '), 500) });
+    for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) s.coins[k] = clamp(n(k, 0), 0, 1e12);
+    // notes
+    const notes = [['Personality traits', g('personality_traits')], ['Ideals', g('ideals')], ['Bonds', g('bonds')], ['Flaws', g('flaws')], ['Appearance', [g('age') && 'Age ' + g('age'), g('height'), g('weight'), g('eyes') && g('eyes') + ' eyes', g('hair') && g('hair') + ' hair', g('skin') && g('skin') + ' skin'].filter(Boolean).join(', ')],
+      ['Backstory', plainText(g('character_backstory'))], ['Allies & organizations', plainText(g('allies_and_organizations'))], ['Treasure', plainText(g('treasure'))], ['Other notes', plainText(g('options-flag') ? '' : g('other_notes'))], ['Biography', plainText(c.bio)], ['DM notes', plainText(c.gmnotes)]]
+      .filter(([, v]) => v && String(v).trim()).map(([k, v]) => '## ' + k + '\n' + String(v).trim()).join('\n\n');
+    s.notes = str(notes, 30000);
+    s.source = { from: 'roll20', site: 'Roll20' };
+    const found = Object.keys(R20_ABIL).some(k => A[k] || A[k + '_base']) || s.attacks.length || s.spells.length;
+    if (!found) throw new Error("That Roll20 character has no stats Table Forge can read. Only the \"D&D 5E by Roll20\" sheet (the 2014 one) can be imported.");
+    return sanitizeSheet(s);
+  }
+  function importSheets(obj) {
+    const r20 = roll20Chars(obj); if (r20.length) return r20.slice(0, 50).map(fromRoll20);
+    return [importSheet(obj)];
+  }
   function importSheet(obj) {
     if (!obj || typeof obj !== 'object') throw new Error('No character data found');
     if (obj.type === 'tf-character' && obj.sheet) return sanitizeSheet(obj.sheet);
     if (obj.abil || obj.attacks || obj.hp) return sanitizeSheet(obj);
     if (obj.strength !== undefined && obj.hit_points !== undefined) return fromSRDMonster(obj);
+    if (roll20Chars(obj).length) return fromRoll20(roll20Chars(obj)[0]);
     throw new Error("That file isn't a Table Forge character");
   }
 
@@ -1055,5 +1205,5 @@
     blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
-    cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, isImg };
+    cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, importSheets, fromRoll20, isImg };
 })(typeof window !== 'undefined' ? window : globalThis);

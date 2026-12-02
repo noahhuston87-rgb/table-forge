@@ -108,4 +108,31 @@ t('initiative: higher total first, then higher Dexterity score', () => {
   for (const [id, f] of [['a', '10'], ['b', '10'], ['c', '15']]) T.handleRequest(g, { type: 'roll', formula: f, init: { name: id, sheetId: id } }, gm).ops.forEach(o => T.apply(g, o));
   assert.deepStrictEqual(g.init.list.map(e => e.name), ['c', 'b', 'a']);
 });
+t('Roll20 import: a 5E by Roll20 character and an NPC', () => {
+  const [pc] = T.importSheets(require('./fixtures/roll20-pc.json'));
+  assert.strictEqual(pc.name, 'Lyra Ashvale'); assert.strictEqual(pc.kind, 'pc'); assert.strictEqual(pc.cls, 'Wizard'); assert.strictEqual(pc.level, 5);
+  assert.deepStrictEqual(pc.hp, { max: 32, cur: 27, temp: 3 }); assert.strictEqual(pc.abil.INT.score, 17); assert.ok(pc.abil.INT.save && pc.abil.WIS.save && !pc.abil.STR.save);
+  assert.strictEqual(pc.skills.arcana, 2); assert.strictEqual(pc.skills.history, 1); assert.ok(!pc.skills.stealth);
+  assert.strictEqual(T.skillBonus(pc, 'arcana', '2014'), 3 + 6);
+  assert.deepStrictEqual(pc.spellcasting.slots[1], { max: 4, used: 3 }); assert.strictEqual(pc.spellcasting.ability, 'INT');
+  assert.deepStrictEqual(pc.spells.map(x => [x.name, x.level]), [['Fire Bolt', 0], ['Shield', 1], ['Fireball', 3]]);
+  assert.strictEqual(T.attackInfo(pc, pc.attacks[0], '2014').hit, 6); assert.strictEqual(pc.coins.gp, 112); assert.strictEqual(pc.languages, 'Elvish');
+  const [npc] = T.importSheets(require('./fixtures/roll20-npc.json'));
+  assert.strictEqual(npc.kind, 'monster'); assert.strictEqual(npc.ac, 17); assert.strictEqual(npc.size, 'Small'); assert.strictEqual(npc.cr, '1');
+  assert.strictEqual(T.attackInfo(npc, npc.attacks[0], '2014').hit, 4); assert.strictEqual(T.skillBonus(npc, 'stealth', '2014'), 6);
+  assert.deepStrictEqual(npc.features.map(f => f.kind).sort(), ['action', 'reaction', 'trait']);
+  assert.throws(() => T.importSheets({ attribs: [{ name: 'foo', current: '1' }] }), /Roll20/);
+  // a list of characters (API script export)
+  assert.strictEqual(T.importSheets({ characters: [require('./fixtures/roll20-pc.json'), require('./fixtures/roll20-npc.json').character] }).length, 2);
+});
+t('a player character gets one token per map; saving nothing is refused', () => {
+  const g = T.upgrade(T.newCampaign('t', 'dm', 'DM')); g.players.p = { id: 'p', name: 'P' }; const gm = { id: 'dm', isGM: true }, pl = { id: 'p' };
+  const run = (r, who) => { const o = T.handleRequest(g, r, who || gm); o.ops.forEach(x => T.apply(g, x)); return o; };
+  run({ type: 'map.add', name: 'm', w: 700, h: 700, grid: 70, ox: 10, oy: 20, activate: true }); const mid = g.activeMapId; assert.ok(mid); assert.strictEqual(g.maps[mid].grid.ox, 10);
+  const sh = T.blankSheet('p', 'pc'); sh.name = 'Hero'; run({ type: 'sheet.upsert', sheet: sh }, pl); const sid = Object.keys(g.sheets)[0];
+  run({ type: 'token.add', mapId: mid, token: { name: 'Hero', sheetId: sid, x: 0, y: 0 } }, pl);
+  const again = run({ type: 'token.add', mapId: mid, token: { name: 'Hero', sheetId: sid, x: 70, y: 0 } }, pl);
+  assert.ok(again.error || (again.reply && again.reply.error) || again.ops.length === 0); assert.strictEqual(Object.keys(g.maps[mid].tokens).length, 1);
+  const n0 = Object.keys(g.sheets).length; run({ type: 'sheet.upsert', sheet: null }, pl); assert.strictEqual(Object.keys(g.sheets).length, n0);
+});
 console.log(n + ' tests passed');
