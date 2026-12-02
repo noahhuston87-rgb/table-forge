@@ -135,4 +135,21 @@ t('a player character gets one token per map; saving nothing is refused', () => 
   assert.ok(again.error || (again.reply && again.reply.error) || again.ops.length === 0); assert.strictEqual(Object.keys(g.maps[mid].tokens).length, 1);
   const n0 = Object.keys(g.sheets).length; run({ type: 'sheet.upsert', sheet: null }, pl); assert.strictEqual(Object.keys(g.sheets).length, n0);
 });
+t('speed: fly/swim/climb, Haste and Slow, bonuses, conditions and the token\'s movement mode', () => {
+  const s = T.sanitizeSheet({ name: 'x', speed: 30, speedText: 'fly 60 ft., swim 40 ft.' });
+  assert.deepStrictEqual([s.speeds.fly, s.speeds.swim, s.speeds.climb], [60, 40, 0]);
+  assert.strictEqual(T.speedOf(s, '2024', 'climb'), 15); assert.strictEqual(T.speedOf(s, '2024', 'burrow'), 0);
+  s.speedFx = ['haste']; assert.strictEqual(T.speedOf(s, '2024'), 60); assert.strictEqual(T.speedOf(s, '2024', 'fly'), 120);
+  s.speedFx = ['longstrider', 'slow']; assert.strictEqual(T.speedOf(s, '2024'), 20);
+  s.speedFx = []; s.speedBonus = -10; assert.strictEqual(T.speedOf(s, '2024'), 20); s.speedBonus = 0;
+  assert.strictEqual(T.speedOf(s, '2024', 'walk', ['restrained']), 0); assert.strictEqual(T.speedOf(s, '2024', 'walk', ['prone']), 15); assert.strictEqual(T.speedOf(s, '2024', 'walk', ['hasted']), 60);
+  s.speedFx = ['nonsense', 'haste']; assert.deepStrictEqual(T.sanitizeSheet(s).speedFx, ['haste']);
+  const g = T.upgrade(T.newCampaign('t', 'dm', 'DM')); g.players.p = { id: 'p', name: 'P' }; const gm = { id: 'dm', isGM: true }, pl = { id: 'p' };
+  const run = (r, who) => { const o = T.handleRequest(g, r, who || gm); o.ops.forEach(x => T.apply(g, x)); return o; };
+  run({ type: 'map.add', name: 'm', w: 700, h: 700, grid: 70 }); const mid = g.activeMapId;
+  const sh = T.blankSheet('p', 'pc'); sh.name = 'Bird'; sh.speeds = { fly: 50 }; run({ type: 'sheet.upsert', sheet: sh }, pl); const sid = Object.keys(g.sheets)[0];
+  run({ type: 'token.add', mapId: mid, token: { name: 'Bird', sheetId: sid } }, pl); const tid = Object.keys(g.maps[mid].tokens)[0]; const tok = g.maps[mid].tokens[tid];
+  assert.strictEqual(T.tokenSpeed(g, tok), 30); run({ type: 'token.update', mapId: mid, id: tid, patch: { move: 'fly' } }, pl); assert.strictEqual(T.tokenSpeed(g, tok), 50);
+  run({ type: 'token.update', mapId: mid, id: tid, patch: { move: 'teleport' } }, pl); assert.strictEqual(tok.move, 'walk');
+});
 console.log(n + ' tests passed');

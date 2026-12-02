@@ -561,7 +561,7 @@
     ctx.strokeStyle = col; ctx.lineWidth = 3 / v.z; ctx.setLineDash([10 / v.z, 6 / v.z]);
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x1, y1, 4 / v.z, 0, Math.PI * 2); ctx.fill();
-    const label = sq + ' sq · ' + metres + ' ft' + (b ? (b.combat ? (over ? '  TOO FAR · ' + b.left + ' ft left this round' : '  · ' + (b.left - metres) + ' ft left after') : (over ? '  OVER SPEED (' + b.run + ' ft)' : '  / speed ' + b.run + ' ft')) : '');
+    const label = ((t.move && t.move !== 'walk') ? (N.MOVE_MODES.find(x => x[0] === t.move) || [])[2] + ' ' : '') + sq + ' sq · ' + metres + ' ft' + (b ? (b.combat ? (over ? '  TOO FAR · ' + b.left + ' ft left this round' : '  · ' + (b.left - metres) + ' ft left after') : (over ? '  OVER SPEED (' + b.run + ' ft)' : '  / speed ' + b.run + ' ft')) : '');
     ctx.font = 'bold ' + (15 / v.z) + 'px ' + mapFont() + ''; const tw = ctx.measureText(label).width;
     let lx = x2 + p / 2 + 8 / v.z, ly = y2 - 10 / v.z;
     if ((lx + tw + 8 / v.z) * v.z + v.x > W) lx = x2 - p / 2 - 12 / v.z - tw; // keep it on screen
@@ -736,6 +736,7 @@
     if (canMoveToken(t)) {
       items.push(['Rename…', () => askText('Token name', t.name, n => upd({ name: n }))]);
       items.push(['Size… (now ' + t.size + ')', () => openTokenSize(t)]);
+      if (t.sheetId && S.sheets[t.sheetId]) items.push(['🏃 Speed & movement… (' + ({ walk: 'walking', fly: 'flying', swim: 'swimming', climb: 'climbing', burrow: 'burrowing' })[t.move || 'walk'] + ' ' + N.tokenSpeed(S, t) + ' ft)', () => openSpeed(t.sheetId, { mapId: m.id, id: t.id })]);
       items.push(['Bigger', () => upd({ size: Math.min(10, t.size + (t.size < 1 ? 0.25 : 1)) })]);
       items.push(['Smaller', () => upd({ size: Math.max(0.25, t.size - (t.size <= 1 ? 0.25 : 1)) })]);
       items.push(['↻ Turn / flip…', () => openTurn(t)]);
@@ -1260,7 +1261,7 @@
         wallet('Armor Class', inp(s.ac, v => { s.ac = v; }, { type: 'number', class: 'wv' }), 'var(--p)'),
         wallet('Hit Points', el('div', { class: 'row', style: 'gap:2px;justify-content:center' }, inp(s.hp.cur, v => { s.hp.cur = v; if (v > 0) s.deathSaves = { s: 0, f: 0 }; }, { type: 'number', class: 'wv', style: 'width:64px' }), el('span', { text: '/' }), inp(s.hp.max, v => { s.hp.max = v; }, { type: 'number', class: 'wv', style: 'width:64px' })), N.hpStatus(s, E).level >= 2 ? 'var(--red)' : 'var(--green)', N.hpStatus(s, E).label + (ex.hpHalf ? ' · max halved' : '')),
         wallet('Temp HP', inp(s.hp.temp, v => { s.hp.temp = v; }, { type: 'number', class: 'wv' }), '#6fa8dc'),
-        wallet('Speed', el('div', { class: 'wv', text: N.speedOf(s, E) + ' ft' }), 'var(--t)', ed ? null : (s.speedText || ''))));
+        (() => { const q = speedSummary(s); const w = wallet('Speed', el('div', { class: 'wv', text: q.main }), 'var(--t)', [q.rest, q.fx].filter(Boolean).join(' · ') || (canEd ? 'click to change' : '')); if (canEd && S.sheets[s.id]) { w.classList.add('clicky'); w.title = 'Change speed: fly, swim, Haste, Slow…'; w.onclick = () => openSpeed(s.id); } return w; })()));
 
     // ---- main: abilities, saves, skills, combat basics ----
     const abilBox = el('div', { class: 'abilgrid' }, ...N.ABILS.map(a => {
@@ -1316,7 +1317,7 @@
       lbl('Exhaustion'), el('select', { disabled: !ed, onchange: change(x => { s.exhaustion = Number(x); }) }, ...[0, 1, 2, 3, 4, 5, 6].map(n => el('option', { value: n, text: String(n), selected: s.exhaustion === n }))),
       ex.text ? el('span', { class: 'dim', style: 'font-size:.8rem', text: ex.text }) : null,
       lbl('Concentrating on'), inp(s.concentration, v => { s.concentration = v; }, { style: 'width:140px', placeholder: 'nothing' }),
-      lbl('Speed (ft)'), inp(s.speed, v => { s.speed = v; }, { type: 'number', style: 'width:60px' }), inp(s.speedText, v => { s.speedText = v; }, { placeholder: 'fly 60 ft, swim 30 ft', style: 'width:150px' }));
+      lbl('Speed'), el('button', { class: 'small', text: '🏃 ' + (() => { const q = speedSummary(s); return q.main + (q.rest ? ' · ' + q.rest : ''); })() + ' — change…', disabled: !canEd, onclick: () => openSpeed(s.id) }));
     const restRow = canEd ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
       el('button', { class: 'small', text: '☕ Short rest', title: 'Resets short-rest resources and warlock pact slots', onclick: () => rest(s, 'short') }),
       el('button', { class: 'small', text: '🛏 Long rest', title: 'Full HP, spell slots, resources, half your Hit Dice back' + (E === '2024' ? ', exhaustion −1' : ', exhaustion −1'), onclick: () => rest(s, 'long') }),

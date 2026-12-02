@@ -1135,6 +1135,59 @@
   // ================= TOKEN SIZE & AMMO TRACKER =================
   const SIZE_PRESETS = [[0.5, '½'], [1, '1'], [2, '2'], [3, '3'], [4, '4']];
   function setTokenSize(t, size) { const m = activeMap(); if (!m) return; size = Math.max(0.25, Math.min(10, Math.round(size * 4) / 4)); t.size = size; draw(); request({ type: 'token.update', mapId: m.id, id: t.id, patch: { size } }); }
+  // ================= SPEED & MOVEMENT =================
+  function speedSummary(sh, t) {
+    const E = ED(), list = N.speedList(sh, E, t ? t.conds : null);
+    const fx = N.SPEED_FX.filter(f => (sh.speedFx || []).includes(f.k)).map(f => f.name + ' ' + f.tag);
+    if (sh.speedBonus) fx.push((sh.speedBonus > 0 ? '+' : '') + sh.speedBonus + ' ft');
+    return { main: list[0][1] + ' ft', rest: list.slice(1).map(([k, v]) => k + ' ' + v).join(' · ') + (sh.speeds && sh.speeds.hover ? ' (hover)' : ''), fx: fx.join(', ') };
+  }
+  // change a character's speeds, quick effects (Haste, Slow…) and how its token is moving
+  function openSpeed(sheetId, tokRef) {
+    const live = S.sheets[sheetId]; if (!live) return;
+    const canEd = canEditSheet(live); const E = ED();
+    const d = { speed: live.speed, speeds: Object.assign({ fly: 0, swim: 0, climb: 0, burrow: 0, hover: false }, live.speeds || {}), speedFx: (live.speedFx || []).slice(), speedBonus: live.speedBonus || 0 };
+    const m = layer('🏃 Speed: ' + live.name);
+    const tokOf = () => { if (tokRef) { const mm = S.maps[tokRef.mapId]; return mm && mm.tokens[tokRef.id]; } const am = activeMap(); return am && Object.values(am.tokens).find(x => x.sheetId === sheetId); };
+    const tokMap = () => tokRef ? tokRef.mapId : activeMap() && activeMap().id;
+    const preview = el('div', { class: 'sp-big' });
+    const modeRow = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' });
+    const draft = () => Object.assign({}, live, d);
+    const redraw = () => {
+      const t = tokOf(); const sh = draft();
+      preview.textContent = ''; for (const [k, label, ic] of N.MOVE_MODES) { const base = N.baseSpeed(sh, k); if (k !== 'walk' && !(d.speeds[k] > 0)) continue; const now = N.speedOf(sh, E, k, t ? t.conds : null);
+        preview.append(el('div', { class: 'sp-card' + (t && (t.move || 'walk') === k ? ' on' : '') }, el('div', { class: 'sp-ic', text: ic }), el('div', { class: 'sp-v', text: now + ' ft' }), el('div', { class: 'dim', style: 'font-size:.72rem', text: label + (now !== base ? ' (normally ' + base + ')' : '') }))); }
+      modeRow.textContent = '';
+      if (t && canMoveToken(t)) for (const [k, label, ic] of N.MOVE_MODES) { const v = N.speedOf(sh, E, k, t.conds); const has = k === 'walk' || d.speeds[k] > 0 || k === 'swim' || k === 'climb';
+        if (!has) continue; modeRow.append(el('button', { class: 'small' + ((t.move || 'walk') === k ? ' primary' : ''), text: ic + ' ' + label + ' ' + v + ' ft' + (k !== 'walk' && !(d.speeds[k] > 0) ? ' (slow)' : ''), title: k !== 'walk' && !(d.speeds[k] > 0) ? 'No ' + k + ' speed: every foot costs double' : '', onclick: () => { request({ type: 'token.update', mapId: tokMap(), id: t.id, patch: { move: k } }); setTimeout(redraw, 60); } })); }
+      const stop = t && (t.conds || []).filter(c => ['grappled', 'restrained', 'paralyzed', 'petrified', 'stunned', 'unconscious', 'prone', 'hasted'].includes(c));
+      note.textContent = stop && stop.length ? 'Token markers that change speed: ' + stop.join(', ') + (stop.some(c => c !== 'prone' && c !== 'hasted') ? ' (speed 0)' : '') + (stop.includes('prone') ? ' (prone: crawling, half speed)' : '') + (stop.includes('hasted') ? ' (hasted: double)' : '') : '';
+      fxBtns.forEach(([b, f]) => b.classList.toggle('primary', d.speedFx.includes(f.k))); bonusV.textContent = (d.speedBonus > 0 ? '+' : '') + d.speedBonus + ' ft';
+      for (const [k, i] of Object.entries(ins)) if (document.activeElement !== i) i.value = k === 'walk' ? d.speed : d.speeds[k];
+    };
+    const note = el('div', { class: 'dim', style: 'font-size:.8rem' });
+    const ins = {}; const numRow = (k, label, ic) => { const i = el('input', { type: 'number', min: 0, max: 500, step: 5, disabled: !canEd, style: 'width:70px', oninput: e => { const v = Math.max(0, Math.min(500, Number(e.target.value) || 0)); if (k === 'walk') d.speed = v; else d.speeds[k] = v; redraw(); } }); ins[k] = i;
+      const bump = n => () => { if (k === 'walk') d.speed = Math.max(0, d.speed + n); else d.speeds[k] = Math.max(0, d.speeds[k] + n); redraw(); };
+      return el('div', { class: 'row sp-row' }, el('span', { class: 'sp-l', text: ic + ' ' + label }), canEd ? el('button', { class: 'small ghost', text: '−5', onclick: bump(-5) }) : null, i, canEd ? el('button', { class: 'small ghost', text: '+5', onclick: bump(5) }) : null, el('span', { class: 'dim', text: 'ft' + (k === 'walk' ? '' : ' (0 = none)') })); };
+    const fxBtns = N.SPEED_FX.map(f => [el('button', { class: 'small sp-fx', text: f.name + ' ' + f.tag, disabled: !canEd, onclick: () => { const i = d.speedFx.indexOf(f.k); if (i >= 0) d.speedFx.splice(i, 1); else d.speedFx.push(f.k); redraw(); } }), f]);
+    const bonusV = el('b', { style: 'min-width:60px;text-align:center' });
+    const hover = el('input', { type: 'checkbox', checked: !!d.speeds.hover, disabled: !canEd, onchange: e => { d.speeds.hover = e.target.checked; redraw(); } });
+    const save = () => {
+      const fresh = N.clone(S.sheets[sheetId]); if (!fresh) return closeLayer(); Object.assign(fresh, { speed: d.speed, speeds: d.speeds, speedFx: d.speedFx, speedBonus: d.speedBonus });
+      if (openSheet && openSheet.id === sheetId) { Object.assign(openSheet, { speed: d.speed, speeds: N.clone(d.speeds), speedFx: d.speedFx.slice(), speedBonus: d.speedBonus }); }
+      request({ type: 'sheet.upsert', sheet: fresh }); closeLayer(); toast('Speed saved: ' + N.speedOf(fresh, E) + ' ft'); if (openSheet && openSheet.id === sheetId) renderSheetModal(false);
+    };
+    m.append(preview, note,
+      tokOf() && canMoveToken(tokOf()) ? el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'How is the token moving right now?' }), modeRow, el('div', { class: 'dim', style: 'font-size:.75rem', text: 'The map ruler and combat movement use this speed. Dash adds it again.' })) : null,
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Speeds' }), ...N.MOVE_MODES.map(([k, l, ic]) => numRow(k, l, ic)),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('span', { class: 'dim', text: 'Walking:' }), ...[25, 30, 35, 40].map(v => el('button', { class: 'small ghost', text: v + ' ft', disabled: !canEd, onclick: () => { d.speed = v; redraw(); } })), el('label', { class: 'row', style: 'margin-left:auto' }, hover, 'Can hover'))),
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Right now (spells, items, load)' }), el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...fxBtns.map(x => x[0])),
+        el('div', { class: 'row' }, el('span', { class: 'dim grow', text: 'Other bonus or penalty' }), el('button', { class: 'small ghost', text: '−5', disabled: !canEd, onclick: () => { d.speedBonus -= 5; redraw(); } }), bonusV, el('button', { class: 'small ghost', text: '+5', disabled: !canEd, onclick: () => { d.speedBonus += 5; redraw(); } }),
+          el('button', { class: 'small ghost', text: 'Clear', disabled: !canEd, onclick: () => { d.speedBonus = 0; d.speedFx = []; redraw(); } }))),
+      canEd ? el('div', { class: 'row', style: 'margin-top:8px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeLayer }), el('button', { class: 'primary', text: '💾 Save speed', onclick: save }))
+        : el('div', { class: 'dim', text: 'Only the owner or the DM can change these.' }));
+    redraw();
+  }
   function renderTokenHud() {
     const hud = $('#tokenhud'); if (!hud) return;
     const m = S && activeMap(); const t = m && selected && m.tokens[selected];
@@ -1148,6 +1201,8 @@
       el('button', { class: 'small', text: '+', title: 'Bigger', onclick: () => setTokenSize(t, t.size + (t.size < 1 ? 0.25 : 1)) }),
       el('input', { type: 'range', min: 0.25, max: 10, step: 0.25, value: t.size, title: 'Drag to resize', oninput: e => { t.size = Number(e.target.value); draw(); hud.querySelector('.sz').textContent = t.size + ' sq'; }, onchange: e => setTokenSize(t, Number(e.target.value)) }),
       ...SIZE_PRESETS.map(([v, l]) => el('button', { class: 'small' + (t.size === v ? ' primary' : ' ghost'), text: l, title: v + ' square' + (v === 1 ? '' : 's') + ' wide', onclick: () => setTokenSize(t, v) })),
+      ...(sh ? [el('span', { class: 'dim', text: 'Moving' }), ...N.MOVE_MODES.filter(([k]) => k === 'walk' || (sh.speeds && sh.speeds[k] > 0) || (t.move || 'walk') === k).map(([k, l, ic]) => el('button', { class: 'small' + ((t.move || 'walk') === k ? ' primary' : ' ghost'), text: ic + ' ' + N.speedOf(sh, ED(), k, t.conds), title: l + ' speed (ft)', onclick: () => request({ type: 'token.update', mapId: m.id, id: t.id, patch: { move: k } }) })),
+        el('button', { class: 'small ghost', text: '🏃…', title: 'Change speeds, Haste, Slow, swimming, climbing…', onclick: () => openSpeed(sh.id, { mapId: m.id, id: t.id }) })] : []),
       el('button', { class: 'small ghost', text: '✕', title: 'Deselect', onclick: () => { selected = null; draw(); renderTokenHud(); } }));
   }
   function openTokenSize(t) {

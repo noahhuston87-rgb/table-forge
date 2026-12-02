@@ -71,11 +71,38 @@
   function checkBonus(sh, a, ed) { return abilMod(sh, a) + (sh.jack ? Math.floor(profBonus(sh) / 2) : 0) + exhaustion(sh, ed).d20; }
   function initBonus(sh, ed) { return abilMod(sh, 'DEX') + (Number(sh.initExtra) || 0) + exhaustion(sh, ed).d20; }
   function passive(sh, key, ed) { return 10 + skillBonus(sh, key, ed); }
-  function speedOf(sh, ed) {
-    let s = clamp(sh.speed === undefined ? 30 : sh.speed, 0, 500); const ex = exhaustion(sh, ed);
+  // ---- speed: walk plus fly / swim / climb / burrow, quick effects (Haste, Slow, Longstrider…), and a bonus in feet
+  const MOVE_MODES = [['walk', 'Walk', '🚶'], ['fly', 'Fly', '🪽'], ['swim', 'Swim', '🏊'], ['climb', 'Climb', '🧗'], ['burrow', 'Burrow', '⛏']];
+  const SPEED_FX = [
+    { k: 'haste', name: 'Haste', mult: 2, tag: '×2' }, { k: 'boots', name: 'Boots of Speed', mult: 2, tag: '×2' }, { k: 'slow', name: 'Slow', mult: 0.5, tag: '½' },
+    { k: 'longstrider', name: 'Longstrider', add: 10, tag: '+10' }, { k: 'mobile', name: 'Mobile / Speedy feat', add: 10, tag: '+10' }, { k: 'fast', name: 'Fast Movement / Unarmored Movement', add: 10, tag: '+10' },
+    { k: 'encumbered', name: 'Encumbered', add: -10, tag: '−10' }, { k: 'heavyenc', name: 'Heavily encumbered', add: -20, tag: '−20' }, { k: 'armor', name: 'Heavy armour, not strong enough', add: -10, tag: '−10' },
+    { k: 'ray', name: 'Ray of Frost / slowed 10 ft', add: -10, tag: '−10' }, { k: 'stuck', name: 'Can\'t move', zero: true, tag: '0' }];
+  const FX_KEYS = SPEED_FX.map(f => f.k);
+  const STOP_CONDS = ['grappled', 'restrained', 'paralyzed', 'petrified', 'stunned', 'unconscious'];
+  function baseSpeed(sh, mode) {
+    const walk = clamp(sh.speed === undefined ? 30 : sh.speed, 0, 500); if (!mode || mode === 'walk') return walk;
+    const v = clamp(sh.speeds && sh.speeds[mode], 0, 500); if (v) return v;
+    return mode === 'swim' || mode === 'climb' ? Math.floor(walk / 2) : 0; // no swim/climb speed: each foot costs double
+  }
+  function speedOf(sh, ed, mode, conds) {
+    let s = baseSpeed(sh, mode);
+    if (s > 0) {
+      const fx = SPEED_FX.filter(f => (sh.speedFx || []).includes(f.k));
+      s = Math.max(0, s + clamp(sh.speedBonus, -500, 500) + fx.reduce((a, f) => a + (f.add || 0), 0));
+      for (const f of fx) if (f.mult) s = Math.floor(s * f.mult);
+      if (conds && conds.includes('hasted') && !(sh.speedFx || []).includes('haste')) s *= 2; // the Hasted marker on the token counts too
+      if (fx.some(f => f.zero)) s = 0;
+    }
+    const ex = exhaustion(sh, ed);
     if (ed === '2024') s = Math.max(0, s + ex.speed); else { if (ex.speedZero) s = 0; else if (ex.speedHalf) s = Math.floor(s / 2); }
+    if (conds && conds.some(c => STOP_CONDS.includes(c))) s = 0;
+    else if (conds && conds.includes('prone') && (!mode || mode === 'walk')) s = Math.floor(s / 2); // crawling
     return s;
   }
+  // every speed the sheet has, e.g. [['walk', 30], ['fly', 60]]
+  function speedList(sh, ed, conds) { return MOVE_MODES.map(([k]) => [k, speedOf(sh, ed, k, conds)]).filter(([k, v], i) => i === 0 || (sh.speeds && sh.speeds[k] > 0)); }
+  function parseSpeeds(text) { const o = {}; for (const [k] of MOVE_MODES.slice(1)) { const m = String(text || '').match(new RegExp(k + '\\s*(\\d+)', 'i')); if (m) o[k] = clamp(m[1], 0, 500); } if (/hover/i.test(text || '')) o.hover = true; return o; }
   function hpMax(sh, ed) { const m = clamp(sh.hp && sh.hp.max, 0, 99999); return ed !== '2024' && exhaustion(sh, ed).hpHalf ? Math.floor(m / 2) : m; }
   function spellDC(sh) { const a = (sh.spellcasting && sh.spellcasting.ability) || ''; return a ? 8 + profBonus(sh) + abilMod(sh, a) : null; }
   function spellAttack(sh) { const a = (sh.spellcasting && sh.spellcasting.ability) || ''; return a ? profBonus(sh) + abilMod(sh, a) : null; }
@@ -114,7 +141,7 @@
       id: uid(), ownerId: ownerId || null, kind: kind || (ownerId ? 'pc' : 'npc'), name: 'New Character', portrait: '',
       species: '', cls: '', subclass: '', level: 1, background: '', alignment: '', xp: 0, cr: '', size: 'Medium', ctype: '',
       abil, skills: {}, skillBonus: {}, customSkills: [], skillNames: {}, skillAbil: {}, skillHidden: [], jack: false, profOverride: null, initExtra: 0,
-      ac: 10, speed: 30, speedText: '', hp: { max: 10, cur: 10, temp: 0 }, hitDice: '1d8', hitDiceLeft: 1, deathSaves: { s: 0, f: 0 }, exhaustion: 0, inspiration: false, dead: false,
+      ac: 10, speed: 30, speedText: '', speeds: { fly: 0, swim: 0, climb: 0, burrow: 0, hover: false }, speedFx: [], speedBonus: 0, hp: { max: 10, cur: 10, temp: 0 }, hitDice: '1d8', hitDiceLeft: 1, deathSaves: { s: 0, f: 0 }, exhaustion: 0, inspiration: false, dead: false,
       resist: '', immune: '', vuln: '', condImmune: '', senses: '', languages: '', profsText: '',
       attacks: [], spellcasting: { ability: '', slots: blankSlots(), pact: { max: 0, used: 0, level: 1 } }, spells: [],
       resources: [], features: [], inventory: [], coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
@@ -282,7 +309,7 @@
     return Object.assign(tokenLook(t), {
       id: str(t.id || uid(), 20), x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000), size: clamp(t.size || 1, 0.25, 10),
       name: str(t.name, 60), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#d4a017', img: isImg(t.img) ? t.img : '',
-      sheetId: t.sheetId ? str(t.sheetId, 20) : null, hidden: !!t.hidden, ownerId: ownerId === undefined ? (t.ownerId || null) : ownerId
+      sheetId: t.sheetId ? str(t.sheetId, 20) : null, hidden: !!t.hidden, move: MOVE_MODES.some(x => x[0] === t.move) ? t.move : 'walk', ownerId: ownerId === undefined ? (t.ownerId || null) : ownerId
     });
   }
   const KINDS = ['pc', 'npc', 'monster'];
@@ -300,6 +327,9 @@
       resist: t(s.resist, 200), immune: t(s.immune, 200), vuln: t(s.vuln, 200), condImmune: t(s.condImmune, 200), senses: t(s.senses, 200), languages: t(s.languages, 200), profsText: t(s.profsText, 1000),
       notes: t(s.notes, 30000), source: s.source ? clone(s.source) : null, updatedAt: Date.now(), concentration: t(s.concentration, 80)
     });
+    { const sp = s.speeds && typeof s.speeds === 'object' && Object.values(s.speeds).some(Boolean) ? s.speeds : parseSpeeds(s.speedText);
+      out.speeds = { fly: clamp(sp.fly, 0, 500), swim: clamp(sp.swim, 0, 500), climb: clamp(sp.climb, 0, 500), burrow: clamp(sp.burrow, 0, 500), hover: !!sp.hover }; }
+    out.speedFx = (Array.isArray(s.speedFx) ? s.speedFx : []).filter(k => FX_KEYS.includes(k)); out.speedBonus = clamp(s.speedBonus, -500, 500);
     const h = s.hp || {}; out.hp = { max: clamp(h.max === undefined ? 10 : h.max, 0, 99999), cur: clamp(h.cur === undefined ? 10 : h.cur, -99999, 99999), temp: clamp(h.temp, 0, 99999) };
     const ds = s.deathSaves || {}; out.deathSaves = { s: clamp(ds.s, 0, 3), f: clamp(ds.f, 0, 3) };
     for (const a of ABILS) { const v = (s.abil && s.abil[a]) || {}; out.abil[a] = { score: clamp(v.score === undefined ? 10 : v.score, 0, 40), save: !!v.save, saveBonus: clamp(v.saveBonus, -20, 20) }; }
@@ -333,7 +363,7 @@
   // One grid square = 5 feet by default (the DM can change the map's scale). Diagonals count as one square (the standard grid rule in both rule sets).
   function sqFt(m) { return clamp((m && m.grid && m.grid.ft) || 5, 1, 1000); }
   function combatOn(state) { return !!(state.init && state.init.list && state.init.list.length); }
-  function tokenSpeed(state, t) { const sh = t && t.sheetId && state.sheets[t.sheetId]; return sh ? speedOf(sh, state.edition) : null; }
+  function tokenSpeed(state, t) { const sh = t && t.sheetId && state.sheets[t.sheetId]; return sh ? speedOf(sh, state.edition, t.move || 'walk', t.conds || []) : null; }
   function moveFeet(m, x1, y1, x2, y2) { return Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size) * sqFt(m); }
   function movedThisRound(state, t) { upgrade(state); return Number(state.init.moved[t.id]) || 0; }
   function isTokensTurn(state, t) { const cur = state.init.list[state.init.turn]; return !!(cur && t.sheetId && cur.sheetId === t.sheetId); }
@@ -617,6 +647,7 @@
         if (q.faces !== undefined) p.faces = cleanFaces(q.faces);
         if (q.face !== undefined) p.face = clamp(q.face, 0, 8);
         if (q.conds !== undefined) p.conds = cleanConds(q.conds);
+        if (q.move !== undefined) p.move = MOVE_MODES.some(x => x[0] === q.move) ? q.move : 'walk';
         if (q.light !== undefined) p.light = cleanLight(q.light);
         if (q.vision !== undefined) p.vision = cleanVision(q.vision);
         if (isGM) { if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
@@ -1202,7 +1233,7 @@
 
   root.TF = { uid, code, clone, roll, rollToText, critDice, d20, EDITIONS, ABILS, ABIL_NAMES, SKILLS, CLASSES, HIT_DIE, CASTER, DAMAGE_TYPES, MASTERY, SLOTS, XP_LEVELS,
     mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
-    blankSheet, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
+    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, importSheets, fromRoll20, isImg };

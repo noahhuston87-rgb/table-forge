@@ -781,3 +781,10 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .nw-warn .small{color:#fff;border-color:#fff8}
 @keyframes tfshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .shake{animation:tfshake .35s}
+.sp-big{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.sp-card{flex:1;min-width:80px;text-align:center;border:1px solid var(--line);padding:6px}
+.sp-card.on{border-color:var(--p);box-shadow:0 0 0 1px var(--p) inset}
+.sp-ic{font-size:1.3rem}.sp-v{font-size:1.4rem;font-weight:700;color:var(--p)}
+.sp-row{gap:4px}.sp-l{width:90px}
+.sp-fx{font-size:.75rem}
+.wallet.clicky{cursor:pointer}.wallet.clicky:hover{outline:1px dashed var(--t)}
