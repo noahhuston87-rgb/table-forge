@@ -225,6 +225,7 @@
   }
 
   function leave() {
+    try { closeNoteWins(); } catch (e) { }
     if (role === 'host') saveNow();
     net.closing = true; clearTimeout(net.retry);
     try { net.conn && net.conn.close(); } catch (e) { }
@@ -341,7 +342,8 @@
       if (op.type === 'sheet.delete' && openSheet && openSheet.id === op.id) closeModal();
       if (op.type === 'music.set') applyMusic();
       if (op.type === 'meta' && op.theme !== undefined) applyTheme();
-      if (op.type === 'journal.entry.upsert' && openEntryId === op.entry.id) refreshOpenEntry();
+      if (op.type === 'journal.entry.upsert') entryChanged(op.entry);
+      if (op.type === 'journal.entry.delete') entryChanged(null, op.id);
       if (op.type === 'chat' && op.msg.announce && op.msg.from !== me.id) showAnnouncement(op.msg);
     }
     if (mapChanged) { fitView(false); toolPanel(); }
@@ -710,6 +712,8 @@
   $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('#overlay2')) { closeLayer(); return; }
+    if (e.key === 'Escape' && openSheet && sheetEditing && $('#overlay')) { mustFinishSheet(); return; }
+    if (e.key === 'Escape' && document.activeElement && document.activeElement.closest && document.activeElement.closest('.notewin')) { const w = [...noteWins.values()].find(x => x.win.contains(document.activeElement)); if (w) w.tryClose(); return; }
     if (e.key === 'Escape') { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); closeModal(); closeCtx(); $$('.popover').forEach(p => p.remove()); return; }
     if (e.target.matches('input,textarea,select')) return;
     if (['q', 'e', 'f'].includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey && selected && activeMap()) {
@@ -1172,11 +1176,14 @@
   // ================= MODAL =================
   function modal(title, wide) {
     closeModal();
-    const ov = el('div', { class: 'overlay', id: 'overlay', onclick: e => { if (e.target.id === 'overlay') closeModal(); } });
+    const ov = el('div', { class: 'overlay', id: 'overlay', onclick: e => { if (e.target.id !== 'overlay') return; if (openSheet && sheetEditing) return mustFinishSheet(); closeModal(); } });
     const m = el('div', { class: 'modal frame' + (wide ? ' wide' : '') }, el('button', { class: 'small ghost x', text: '✕', onclick: closeModal }), el('h2', { text: title }));
     ov.appendChild(m); document.body.appendChild(ov); return m;
   }
   function closeModal() { const o = $('#overlay'); if (o) o.remove(); openSheet = null; }
+  // a sheet being edited only closes with its own buttons, so nothing typed is lost by clicking beside it
+  function finishSheet() { if (openSheet && sheetEditing) { clearTimeout(sheetSaveTimer); const el2 = document.activeElement; if (el2 && el2.blur) el2.blur(); if (openSheet) request({ type: 'sheet.upsert', sheet: N.clone(openSheet) }); sheetEditing = false; } closeModal(); }
+  function mustFinishSheet() { const b = $('#overlay .editbtn'); if (b) { b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 400); } toast('Click ✓ Done editing first (that saves the sheet)', true); }
   // a second window on top of the current one (e.g. the token maker over a character sheet); closing it leaves the one below open
   function layer(title, wide) {
     closeLayer();
@@ -1219,6 +1226,7 @@
     const canEd = canEditSheet(S.sheets[s.id] || s); const ed = canEd && sheetEditing; const E = ED();
     const prev = $('#overlay'); const scroll = prev ? prev.scrollTop : 0;
     const m = modal((canEd ? '' : '👁 ') + s.name, true); const ov = $('#overlay'); m.classList.toggle('editing', ed);
+    { const xb = m.querySelector('.x'); if (xb) xb.onclick = finishSheet; }
     if (canEd) m.insertBefore(el('button', { class: 'editbtn ' + (ed ? 'primary' : 'pink'), text: ed ? '✓ Done editing' : '✏ Edit', title: ed ? 'Lock the sheet again' : 'Unlock the sheet to change it', onclick: () => { sheetEditing = !sheetEditing; if (!sheetEditing) { clearTimeout(sheetSaveTimer); request({ type: 'sheet.upsert', sheet: N.clone(openSheet) }); } renderSheetModal(false); } }), m.children[1]);
     const change = (fn, rerender) => e => { fn(e.target.type === 'number' ? Number(e.target.value) : (e.target.type === 'checkbox' ? e.target.checked : e.target.value)); saveSheetSoon(); if (rerender !== false) renderSheetModal(false); };
     const inp = (val, fn, attrs) => el('input', Object.assign({ value: val, disabled: !ed, onchange: change(fn) }, attrs || {}));
@@ -1412,13 +1420,16 @@
       el('div', { class: 'dim', style: 'font-size:.78rem;margin:8px 0 4px', text: 'Toggles: switched-on ones (●) are added to your rolls automatically (Bless, Rage, Hunter\'s Mark…).' }),
       modChips(s, canEd, () => { saveSheetSoon(); renderSheetModal(false); }),
       ed ? el('button', { class: 'small ghost', style: 'margin-top:6px', text: 'Edit toggles…', onclick: () => editModsDialog(s, () => openSheetModal(s.id)) }) : null);
-    const notes = el('div', { class: 'box full' }, el('h3', { text: 'NOTES · BACKSTORY · ALLIES' }), el('textarea', { disabled: !ed, style: 'width:100%;min-height:160px', value: s.notes, onchange: change(v => { s.notes = v; }, false) }));
+    const notesTa = el('textarea', { disabled: !ed, style: 'width:100%;min-height:160px', value: s.notes, onchange: change(v => { s.notes = v; }, false) });
+    const notesStatus = el('div', { class: 'dim', style: 'font-size:.75rem' });
+    if (ed) wordAutosave([notesTa], () => { const cur = openSheet || s; cur.notes = notesTa.value; openSheet = cur; saveSheetSoon(); }, notesStatus);
+    const notes = el('div', { class: 'box full' }, el('h3', { text: 'NOTES · BACKSTORY · ALLIES' }), notesTa, ed ? notesStatus : null);
     const foot = el('div', { class: 'row full' }, el('div', { class: 'grow' }),
       canEd ? el('button', { class: 'pink', text: '📦 Save to library', title: 'Keep a copy on this computer to use in any game (saving again updates it)', onclick: () => vaultSaveSheet(s) }) : null,
       canEd ? el('button', { class: 'ghost', text: 'Download sheet', onclick: () => downloadJSON({ type: 'tf-character', sheet: s }, s.name.replace(/[^\w-]+/g, '_') + '.tf-character.json') }) : null,
       isGM() ? el('button', { class: 'ghost', text: 'Duplicate', title: 'Make a copy (for more monsters of the same kind)', onclick: () => { const c = N.clone(s); delete c.id; c.name = s.name.replace(/ #\d+$/, '') + ' #' + (Object.values(S.sheets).filter(x => x.name.startsWith(s.name.replace(/ #\d+$/, ''))).length + 1); request({ type: 'sheet.upsert', sheet: c }); toast('Copied: ' + c.name); } }) : null,
       ed ? el('button', { class: 'ghost danger', text: 'Delete', onclick: () => askConfirm('Delete ' + s.name + '?', 'This sheet is removed for everyone.', 'Delete', () => request({ type: 'sheet.delete', id: s.id })) }) : null,
-      el('button', { class: 'primary', text: 'Close', onclick: closeModal }));
+      el('button', { class: 'primary', text: ed ? '💾 Save & close' : 'Close', onclick: finishSheet }));
     const tabs = [['main', 'Main'], ['attacks', 'Attacks'], ['spells', 'Spells'], ['features', s.kind === 'monster' ? 'Traits & actions' : 'Features'], ['inventory', 'Inventory'], ['macros', 'Macros'], ['notes', 'Notes']];
     const tabBar = el('div', { class: 'sheettabs full' }, ...tabs.map(([k, l]) => el('button', { class: sheetTab === k ? 'on' : '', text: l, onclick: () => { sheetTab = k; renderSheetModal(false); } })));
     const body = sheetTab === 'attacks' ? [atkBox] : sheetTab === 'spells' ? [spellBox] : sheetTab === 'features' ? [resBox, featBox] : sheetTab === 'inventory' ? [invBox] : sheetTab === 'macros' ? [macBox] : sheetTab === 'notes' ? [notes] : mainBox;

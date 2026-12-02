@@ -514,50 +514,120 @@
     if (!entries.length && !folders.length) box.append(el('p', { class: 'dim', text: isGM() ? 'Write handouts, NPC files, clues and maps here. Each one can be DM only, shown to everyone, or shown to chosen players, and you can change that any time.' : 'Handouts the DM shows you appear here. You can also write notes for everyone, or just for you and the DM.' }));
     box.append(el('p', { class: 'dim', style: 'font-size:.78rem', text: '📝 My notepad is private. It stays on this computer and nobody else can see it.' }));
   }
+  // ================= NOTE WINDOWS (several can be open at once) =================
+  // Journal entries and the private notepad open in floating windows you can drag, resize and keep open while you play.
+  const noteWins = new Map(); let noteZ = 41;
+  function noteWin(key, title) {
+    const had = noteWins.get(key); if (had) { had.front(); return null; }
+    const n = noteWins.size, pos = LS.get('tf-nw-pos', {})[key] || {};
+    const phone = isPhone();
+    const win = el('div', { class: 'notewin modal frame' + (phone ? ' phone' : '') });
+    if (!phone) { win.style.left = Math.max(0, Math.min(innerWidth - 200, pos.x !== undefined ? pos.x : 80 + (n % 5) * 90)) + 'px'; win.style.top = Math.max(0, Math.min(innerHeight - 80, pos.y !== undefined ? pos.y : 64 + (n % 5) * 56)) + 'px'; if (pos.w) win.style.width = pos.w + 'px'; if (pos.h) win.style.height = pos.h + 'px'; }
+    const ttl = el('span', { class: 'nw-title', text: title });
+    const body = el('div', { class: 'nw-body' });
+    const flushers = [];
+    const front = () => { win.style.zIndex = ++noteZ; for (const w of document.querySelectorAll('.notewin.top')) w.classList.remove('top'); win.classList.add('top'); };
+    const remember = () => { if (phone) return; const r = win.getBoundingClientRect(); const all = LS.get('tf-nw-pos', {}); all[key] = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; const ks = Object.keys(all); if (ks.length > 60) delete all[ks[0]]; LS.set('tf-nw-pos', all); };
+    const close = () => { flushers.forEach(f => { try { f(); } catch (e) { } }); remember(); win.remove(); noteWins.delete(key); };
+    // ✕ on a note with unsaved changes doesn't close it: you have to save first
+    const warn = el('div', { class: 'nw-warn hidden' }, el('span', { text: '✋ Save this note before closing it.' }), el('div', { class: 'grow' }),
+      el('button', { class: 'small primary', text: '💾 Save & close', onclick: () => { rec.save ? rec.save() : null; close(); } }),
+      el('button', { class: 'small ghost', text: 'Keep writing', onclick: () => warn.classList.add('hidden') }));
+    const tryClose = () => { if (rec.unsaved && rec.unsaved()) { warn.classList.remove('hidden'); front(); win.classList.remove('folded'); win.classList.add('shake'); setTimeout(() => win.classList.remove('shake'), 400); return; } close(); };
+    const head = el('div', { class: 'nw-head' }, ttl, el('div', { class: 'grow' }),
+      el('button', { class: 'small ghost', text: '—', title: 'Fold up / open', onclick: e => { e.stopPropagation(); win.classList.toggle('folded'); } }),
+      el('button', { class: 'small ghost', text: '✕', title: 'Close (save first)', onclick: e => { e.stopPropagation(); tryClose(); } }));
+    let drag = null;
+    head.addEventListener('pointerdown', e => { if (e.target.closest('button') || phone) return; const r = win.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top }; try { head.setPointerCapture(e.pointerId); } catch (er) { } });
+    head.addEventListener('pointermove', e => { if (!drag) return; win.style.left = Math.max(-win.offsetWidth + 80, Math.min(innerWidth - 60, e.clientX - drag.dx)) + 'px'; win.style.top = Math.max(0, Math.min(innerHeight - 36, e.clientY - drag.dy)) + 'px'; });
+    head.addEventListener('pointerup', () => { if (drag) { drag = null; remember(); } });
+    win.addEventListener('pointerdown', front, true);
+    win.addEventListener('pointerup', () => setTimeout(remember, 0));
+    win.append(head, warn, body); document.body.append(win); front();
+    const rec = { win, body, front, close, tryClose, flushers, setTitle: t => { ttl.textContent = t; }, refresh: null, unsaved: null, save: null };
+    noteWins.set(key, rec); return rec;
+  }
+  function closeNoteWins() { for (const w of [...noteWins.values()]) w.close(); }
+  // save while typing: every 20 words added or removed, when you click away, after a pause, and when the window closes
+  function wordAutosave(fields, save, status, opt) {
+    opt = opt || {};
+    const words = () => fields.reduce((n, f) => n + (f.value.match(/\S+(?=\s)/g) || []).length, 0); // finished words (a space or new line after them)
+    let last = words(), dirty = false, idle = null;
+    const stamp = () => { const d = new Date(); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const flush = () => { clearTimeout(idle); if (!dirty) return; dirty = false; last = words(); save(); if (status) status.textContent = '✓ Saved at ' + stamp() + ' · ' + last + ' words'; };
+    for (const f of fields) {
+      f.addEventListener('input', () => { dirty = true; if (status) status.textContent = 'Not saved yet · saves every 20 words, or press Save'; if (Math.abs(words() - last) >= 20) flush(); if (opt.idle !== false) { clearTimeout(idle); idle = setTimeout(flush, 8000); } });
+      if (opt.blur !== false) f.addEventListener('blur', flush);
+    }
+    if (status) status.textContent = last ? last + ' words · saves every 20 words' : 'Saves every 20 words as you type';
+    return { flush, saveNow: () => { dirty = true; flush(); }, isDirty: () => dirty, markDirty: () => { dirty = true; if (status) status.textContent = 'Not saved yet'; } };
+  }
+  window.addEventListener('beforeunload', () => { for (const w of noteWins.values()) w.flushers.forEach(f => { try { f(); } catch (e) { } }); });
   function openEntry(id) {
     const ex = id && S.journal.entries[id];
+    const key = 'entry:' + (ex ? ex.id : 'new-' + N.uid());
+    const w = noteWin(key, ex ? ex.title : 'New entry'); if (!w) return;
     const mine = !ex || ex.ownerId === me.id || isGM();
-    const e = ex ? N.clone(ex) : { title: '', body: '', img: '', folderId: null, vis: { mode: isGM() ? 'gm' : 'gm', ids: [] } };
-    openEntryId = ex ? ex.id : null;
-    const m = modal(ex ? e.title : 'New entry', true); m.classList.add('frame');
-    if (!mine) { // read-only handout
-      if (e.img) m.append(el('img', { src: e.img, style: 'max-width:100%;max-height:60vh;display:block;margin:0 auto 12px;border:2px solid var(--p)' }));
-      m.append(el('div', { style: 'white-space:pre-wrap;line-height:1.5', text: e.body || '' }), el('p', { class: 'dim', style: 'font-size:.8rem;margin-top:14px', text: 'Written by ' + playerName(e.ownerId) }),
-        canAnnounce() ? el('button', { class: 'small pink', text: '📣 Forward as an announcement', onclick: () => openAnnounce({ title: e.title, text: e.body, imgs: e.img ? [e.img] : [], from: 'Journal', forward: true }) }) : null);
-      return;
+    if (!mine) { // read-only handout: stays up to date while open
+      w.win.classList.add('readonly');
+      w.refresh = fresh => { const e = fresh || S.journal.entries[ex.id]; if (!e) return w.close(); w.setTitle(e.title); w.body.textContent = '';
+        if (e.img) w.body.append(el('img', { src: e.img, class: 'nw-img', onclick: () => lightbox(e.img, [e.img]) }));
+        w.body.append(el('div', { style: 'white-space:pre-wrap;line-height:1.5', text: e.body || '' }), el('p', { class: 'dim', style: 'font-size:.8rem;margin-top:14px', text: 'Written by ' + playerName(e.ownerId) }),
+          canAnnounce() ? el('button', { class: 'small pink', text: '📣 Forward as an announcement', onclick: () => openAnnounce({ title: e.title, text: e.body, imgs: e.img ? [e.img] : [], from: 'Journal', forward: true }) }) : null); };
+      w.entryId = ex.id; w.refresh(ex); return;
     }
-    const title = el('input', { class: 'grow', value: e.title, placeholder: 'Title', style: 'font-size:1.1rem' });
-    const body = el('textarea', { style: 'width:100%;min-height:260px;line-height:1.5', value: e.body, placeholder: isGM() ? 'Handout text, clue, NPC file…' : 'Your note…' });
+    const e = ex ? N.clone(ex) : { title: '', body: '', img: '', folderId: null, vis: { mode: 'gm', ids: [] } };
+    const entryId = ex ? ex.id : N.uid(); let created = !!ex;
+    const title = el('input', { class: 'grow', value: e.title, placeholder: 'Title', style: 'font-size:1.05rem', oninput: ev => w.setTitle(ev.target.value.trim() || 'New entry') });
+    const body = el('textarea', { class: 'nw-text', value: e.body, placeholder: isGM() ? 'Handout text, clue, NPC file…' : 'Your note…' });
     let img = e.img;
     const imgBox = el('div');
-    const drawImg = () => { imgBox.textContent = ''; if (img) imgBox.append(el('img', { src: img, style: 'max-width:100%;max-height:300px;display:block;border:2px solid var(--p);margin-bottom:6px' }), el('button', { class: 'small danger', text: 'Remove picture', onclick: () => { img = ''; drawImg(); } })); };
-    drawImg();
     const mode = el('select', null,
       el('option', { value: 'gm', text: isGM() ? 'Hidden: DM only' : 'Only me and the DM', selected: e.vis.mode === 'gm' }),
       el('option', { value: 'all', text: 'Shown to everyone', selected: e.vis.mode === 'all' }),
       el('option', { value: 'some', text: 'Shown to chosen players…', selected: e.vis.mode === 'some' }));
     const picks = el('div', { class: 'row', style: 'flex-wrap:wrap' });
     const chosen = new Set(e.vis.ids || []);
-    const drawPicks = () => { picks.textContent = ''; if (mode.value !== 'some') return; const ps = Object.values(S.players).filter(p => p.id !== S.gmId && p.id !== me.id); if (!ps.length) picks.append(el('span', { class: 'dim', text: 'No players have joined yet.' })); for (const p of ps) picks.append(el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: chosen.has(p.id), onchange: ev => { ev.target.checked ? chosen.add(p.id) : chosen.delete(p.id); } }), p.name)); };
-    mode.onchange = drawPicks; drawPicks();
     const folder = isGM() ? el('select', null, el('option', { value: '', text: '— Unsorted —' }), ...Object.values(S.journal.folders).map(f => el('option', { value: f.id, text: f.name, selected: f.id === e.folderId }))) : null;
-    const save = () => { request({ type: 'journal.entry.upsert', entry: { id: ex ? ex.id : undefined, title: title.value.trim() || 'Untitled', body: body.value, img, folderId: folder ? (folder.value || null) : e.folderId, vis: { mode: mode.value, ids: [...chosen] } } }); closeModal(); openEntryId = null; toast('Saved'); };
-    m.append(el('div', { class: 'row', style: 'margin-bottom:10px' }, title),
+    const status = el('span', { class: 'dim nw-status' });
+    const send = () => {
+      if (!created && !title.value.trim() && !body.value.trim() && !img) return;
+      request({ type: 'journal.entry.upsert', entry: { id: entryId, title: title.value.trim() || 'Untitled', body: body.value, img, folderId: folder ? (folder.value || null) : e.folderId, vis: { mode: mode.value, ids: [...chosen] } } });
+      created = true; w.setTitle(title.value.trim() || 'Untitled'); w.entryId = entryId;
+    };
+    const auto = wordAutosave([title, body], send, status, { blur: false, idle: false }); w.flushers.push(auto.flush); w.entryId = entryId;
+    w.unsaved = () => auto.isDirty() && (created || !!(title.value.trim() || body.value.trim() || img)); w.save = () => auto.saveNow();
+    const changed = () => auto.saveNow();
+    const drawImg = () => { imgBox.textContent = ''; if (img) imgBox.append(el('img', { src: img, class: 'nw-img' }), el('button', { class: 'small danger', text: 'Remove picture', onclick: () => { img = ''; drawImg(); changed(); } })); };
+    const drawPicks = () => { picks.textContent = ''; if (mode.value !== 'some') return; const ps = Object.values(S.players).filter(p => p.id !== S.gmId && p.id !== me.id); if (!ps.length) picks.append(el('span', { class: 'dim', text: 'No players have joined yet' }));
+      for (const p of ps) picks.append(el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: chosen.has(p.id), onchange: ev => { if (ev.target.checked) chosen.add(p.id); else chosen.delete(p.id); changed(); } }), p.name)); };
+    mode.onchange = () => { drawPicks(); changed(); }; if (folder) folder.onchange = changed;
+    drawImg(); drawPicks();
+    w.body.append(el('div', { class: 'row', style: 'margin-bottom:8px' }, title),
       el('div', { class: 'row', style: 'flex-wrap:wrap;margin-bottom:6px' }, el('label', { text: 'Who can see it' }), mode, folder ? el('label', { text: 'Folder' }) : null, folder), picks,
-      el('div', { style: 'margin:10px 0' }, imgBox, el('button', { class: 'small', text: '🖼 Add / change picture', onclick: () => pickImage(1600, u => { img = u; drawImg(); }) })),
+      el('div', { style: 'margin:6px 0' }, imgBox, el('button', { class: 'small', text: '🖼 Add / change picture', onclick: () => pickImage(1600, u => { img = u; drawImg(); changed(); }) })),
       body,
-      el('div', { class: 'row', style: 'margin-top:10px' },
-        ex ? el('button', { class: 'danger', text: 'Delete', onclick: () => askConfirm('Delete "' + e.title + '"?', '', 'Delete', () => { request({ type: 'journal.entry.delete', id: ex.id }); openEntryId = null; }) }) : null,
-        el('div', { class: 'grow' }), canAnnounce() ? el('button', { class: 'pink', text: '📣 Announce', title: 'Send this to everyone\'s screen right now', onclick: () => openAnnounce({ title: title.value, text: body.value, imgs: img ? [img] : [], from: 'Journal', forward: true }) }) : null, el('button', { class: 'ghost', text: 'Cancel', onclick: () => { closeModal(); openEntryId = null; } }), el('button', { class: 'primary', text: 'Save', onclick: save })));
+      el('div', { class: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, status, el('div', { class: 'grow' }),
+        el('button', { class: 'small danger ghost', text: 'Delete', onclick: () => { if (!created) return w.close(); askConfirm('Delete "' + (title.value || 'Untitled') + '"?', '', 'Delete', () => { w.flushers.length = 0; request({ type: 'journal.entry.delete', id: entryId }); w.close(); }); } }),
+        canAnnounce() ? el('button', { class: 'small pink', text: '📣 Announce', title: 'Send this to everyone\'s screen right now', onclick: () => openAnnounce({ title: title.value, text: body.value, imgs: img ? [img] : [], from: 'Journal', forward: true }) }) : null,
+        el('button', { class: 'small', text: '💾 Save', onclick: () => { auto.saveNow(); toast('Saved'); } }),
+        el('button', { class: 'small primary', text: '✓ Save & close', onclick: () => { auto.saveNow(); w.close(); toast('Saved'); } })));
     setTimeout(() => (ex ? body : title).focus(), 0);
   }
-  function refreshOpenEntry() { /* another person changed the entry you are reading: show the new version if you're only reading */ const ov = $('#overlay'); if (ov && !ov.querySelector('textarea')) openEntry(openEntryId); }
+  // an entry changed or was deleted: windows that only show it update; the one you're typing in is left alone
+  function entryChanged(entry, deletedId) {
+    if (deletedId) { const w = noteWins.get('entry:' + deletedId) || [...noteWins.values()].find(x => x.entryId === deletedId); if (w) { w.flushers.length = 0; w.close(); } return; }
+    const w = entry && noteWins.get('entry:' + entry.id); if (w && w.refresh) w.refresh(entry);
+  }
+  function refreshOpenEntry() { }
   function openNotepad() {
     const key = 'tf-notepad-' + (S ? S.id : 'x');
-    const m = modal('My notepad (private)', true); m.classList.add('frame');
-    const ta = el('textarea', { style: 'width:100%;min-height:55vh;line-height:1.5', value: LS.get(key, ''), placeholder: 'Anything you like: plans, suspicions, names, phone numbers… Only you can see this. It stays on this computer.' });
-    let t = null; ta.oninput = () => { clearTimeout(t); t = setTimeout(() => LS.set(key, ta.value), 400); };
-    m.append(el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Saved automatically on this computer only, for this game. Not even the ' + (isGM() ? 'players' : 'DM') + ' can see it.' }), ta);
+    const w = noteWin('notepad:' + key, '📝 My notepad (private)'); if (!w) return;
+    const ta = el('textarea', { class: 'nw-text', value: LS.get(key, ''), placeholder: 'Anything you like: plans, suspicions, names, phone numbers… Only you can see this. It stays on this computer.' });
+    const status = el('span', { class: 'dim nw-status' });
+    const auto = wordAutosave([ta], () => LS.set(key, ta.value), status, { blur: false, idle: false }); w.flushers.push(auto.flush);
+    w.unsaved = auto.isDirty; w.save = auto.saveNow;
+    w.body.append(el('p', { class: 'dim', style: 'font-size:.8rem;margin:0 0 6px', text: 'Kept on this computer only, for this game. Not even the ' + (isGM() ? 'players' : 'DM') + ' can see it.' }), ta, el('div', { class: 'row', style: 'margin-top:6px' }, status, el('div', { class: 'grow' }), el('button', { class: 'small primary', text: '💾 Save', onclick: () => { auto.saveNow(); toast('Notepad saved'); } })));
     setTimeout(() => ta.focus(), 0);
   }
   applyTheme();

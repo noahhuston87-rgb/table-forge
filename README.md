@@ -51,6 +51,7 @@ The **DM's app holds the game**: maps, tokens, every character (players' too), j
 - **Announcements:** the DM clicks **📣 Announce** to push pictures and text onto everyone's screen (or only chosen players). They pop up with a chime and stay in the chat. Anything can be forwarded: chat messages, journal handouts, homebrew pages, rules and pictures. The DM can let players announce too.
 - **Monster library:** core-rules and homebrew monsters, filtered by CR, added and placed in one click.
 - **Initiative:** highest first; ties go to the higher Dexterity score.
+- **Notes:** journal entries and your private notepad open in their own windows. Drag, resize or fold them, and keep several open at once while you play. Notes save every 20 words as you type, and when you press **💾 Save**. A note with unsaved words won't close until you save it. A character sheet being edited only closes with **✓ Done editing** or **💾 Save & close**, so clicking beside it doesn't lose anything. Its notes also save every 20 words.
 - **Music & sound, journal, house rules:** all from Night City Table.
 - **Look:** 122 preset themes (including Cottagecore), 24 overall shapes and styles (smooth, chunky, sharp, bubbly, pixel, glass, brutalist, cottagecore, stained glass…), plus a custom section with 100+ choices for every part: 150 fonts, 120 colour swatches per colour, 130 backgrounds, 120 frames, 108 button styles, 100 token rings and 120 dice styles.
 

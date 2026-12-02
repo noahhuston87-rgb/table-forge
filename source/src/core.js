@@ -724,7 +724,7 @@
         if (!ex && e.id && !isGM) { /* new entry: id is assigned below */ }
         const folderId = e.folderId && state.journal.folders[e.folderId] ? e.folderId : null;
         const entry = {
-          id: ex ? ex.id : uid(), title: str(e.title || 'Untitled', 120), body: str(e.body, 50000),
+          id: ex ? ex.id : (/^[\w-]{6,20}$/.test(String(e.id || '')) ? String(e.id) : uid()), title: str(e.title || 'Untitled', 120), body: str(e.body, 50000),
           img: isImg(e.img) && String(e.img).length < 2000000 ? e.img : '', folderId: isGM ? folderId : (ex ? ex.folderId : null),
           ownerId: ex ? ex.ownerId : sender.id, vis: cleanVis(e.vis, state), updatedAt: Date.now(), createdAt: ex ? ex.createdAt : Date.now()
         };
