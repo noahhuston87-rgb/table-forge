@@ -788,3 +788,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .sp-row{gap:4px}.sp-l{width:90px}
 .sp-fx{font-size:.75rem}
 .wallet.clicky{cursor:pointer}.wallet.clicky:hover{outline:1px dashed var(--t)}
+.ct-big{font-size:1.1rem;font-weight:700;padding:8px 10px;border:1px solid var(--line)}
+.ct-big.ok{border-color:#3fbf5f;color:#3fbf5f}.ct-big.bad{border-color:#e6b422;color:#e6b422}
+.ct-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.ct-test{display:flex;flex-direction:column;gap:3px;font-size:.88rem}
+.ct-line.ok b{color:#3fbf5f}.ct-line.bad b{color:#e05555}.ct-line.meh b{color:#e6b422}

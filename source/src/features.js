@@ -1135,6 +1135,61 @@
   // ================= TOKEN SIZE & AMMO TRACKER =================
   const SIZE_PRESETS = [[0.5, '½'], [1, '1'], [2, '2'], [3, '3'], [4, '4']];
   function setTokenSize(t, size) { const m = activeMap(); if (!m) return; size = Math.max(0.25, Math.min(10, Math.round(size * 4) / 4)); t.size = size; draw(); request({ type: 'token.update', mapId: m.id, id: t.id, patch: { size } }); }
+  // ================= CONNECTION WINDOW (click the status dot at the top) =================
+  // check what this network allows: direct connections (STUN) and relayed ones (TURN)
+  async function testNetwork(out) {
+    const say = (ok, text) => out.append(el('div', { class: 'ct-line ' + (ok === true ? 'ok' : ok === false ? 'bad' : 'meh') }, el('b', { text: ok === true ? '✓' : ok === false ? '✗' : '…' }), ' ' + text));
+    out.textContent = ''; say(null, 'Testing… (takes up to 8 seconds)');
+    const found = { host: false, srflx: false, relay: false };
+    let pc; try { pc = new RTCPeerConnection({ iceServers: iceServers() }); } catch (e) { out.textContent = ''; say(false, 'This browser can\'t make peer-to-peer connections (WebRTC is off or missing).'); return; }
+    pc.createDataChannel('t');
+    pc.onicecandidate = e => { const c = e.candidate; if (!c) return; const m = / typ (\w+)/.exec(c.candidate); if (m && m[1] in found) found[m[1]] = true; };
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(res => { const t = setTimeout(res, 8000); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }; });
+    try { pc.close(); } catch (e) { }
+    let server = null; try { const r = await fetch('https://0.peerjs.com/peerjs/id?ts=' + Date.now(), { cache: 'no-store' }); server = r.ok; } catch (e) { server = false; }
+    out.textContent = '';
+    say(!!window.Peer, window.Peer ? 'Connection library loaded' : 'Connection library didn\'t load (no internet when the app started?)');
+    say(server, server ? 'Meeting server reachable (players can find the DM)' : 'Can\'t reach the meeting server (0.peerjs.com). A firewall, VPN or ad-blocker may be blocking it.');
+    say(found.srflx, found.srflx ? 'Direct connections through your router work' : 'Direct connections may not work on this network (school, work or phone networks often block them)');
+    say(found.relay, found.relay ? 'Relay servers reachable: if direct fails, games still connect (a bit slower)' : 'No relay server answered. If direct connections fail too, add your own relay below.');
+    if (found.srflx || found.relay) out.append(el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Looks good. If someone still can\'t connect, have them run this test too: both sides matter.' }));
+  }
+  function openConnection() {
+    const m = modal('📶 Connection');
+    const wrap = el('div', { class: 'col', style: 'gap:8px' }); m.append(wrap);
+    const draw = () => {
+      wrap.textContent = '';
+      if (!role) { wrap.append(el('p', { text: 'Not in a game.' })); }
+      else if (role === 'client') {
+        const ok = net.conn && net.conn.open && net.seq >= 0;
+        wrap.append(el('div', { class: 'ct-big ' + (ok ? 'ok' : 'bad'), text: ok ? 'Connected to the DM' : 'Not connected · trying again by itself' }),
+          el('div', { class: 'dim', text: [link.rtt != null ? 'Delay ' + link.rtt + ' ms (' + (link.rtt < 120 ? 'great' : link.rtt < 300 ? 'fine' : 'slow') + ')' : '', link.kind ? 'Route: ' + link.kind : '', net.pending.length ? net.pending.length + ' action(s) waiting to send' : 'Everything sent'].filter(Boolean).join(' · ') }),
+          el('div', { class: 'row' }, el('button', { class: 'primary', text: '↻ Reconnect now', onclick: () => { joinFails = 0; try { net.conn && net.conn.close(); } catch (e) { } scheduleRejoin(true, true); toast('Reconnecting…'); setTimeout(draw, 1500); } }),
+            el('button', { text: '⟳ Refresh my copy of the game', title: 'Ask the DM for a fresh copy of everything', onclick: () => { resyncAt = 0; resync('asked'); toast('Getting a fresh copy from the DM'); } })));
+      } else {
+        const ps = [...net.conns.values()].filter(c => c.pid);
+        wrap.append(el('div', { class: 'ct-big ' + (net.peer && !net.peer.disconnected ? 'ok' : 'bad'), text: net.peer && net.peer.open !== false && !net.peer.disconnected ? 'Hosting · players can join' : 'Hosting · re-joining the meeting server (players already in keep playing)' }));
+        if (!ps.length) wrap.append(el('p', { class: 'dim', text: 'No players connected yet.' }));
+        for (const c of ps) { const quiet = Math.round((Date.now() - (c.lastHeard || 0)) / 1000);
+          wrap.append(el('div', { class: 'ct-row' }, el('span', { class: 'dot ' + (quiet > 9 ? 'warn' : 'on') }), el('b', { text: playerName(c.pid) }), el('span', { class: 'dim grow', text: [c.rtt != null ? c.rtt + ' ms' : '', c.kind || '', c.web ? 'browser' : 'app', quiet > 9 ? 'silent for ' + quiet + ' s' : ''].filter(Boolean).join(' · ') }),
+            el('button', { class: 'small ghost', text: 'Resend game', title: 'Send this player a fresh copy of everything', onclick: () => { welcome(c, 'state'); toast('Sent ' + playerName(c.pid) + ' a fresh copy'); } }))); }
+        wrap.append(el('div', { class: 'row' }, el('button', { text: '↻ Restart hosting', title: 'Players reconnect by themselves within a few seconds', onclick: () => { try { net.peer && net.peer.destroy(); } catch (e) { } net.conns.clear(); broadcastPresence(); startHostPeer(); setTimeout(draw, 2000); } })));
+      }
+      const res = el('div', { class: 'ct-test' });
+      const turn = LS.get('tf-turn', {}) || {};
+      const url = el('input', { class: 'grow', placeholder: 'turn:relay.example.com:3478', value: turn.url || '' }), user = el('input', { placeholder: 'username', value: turn.user || '', style: 'width:120px' }), pass = el('input', { type: 'password', placeholder: 'password', value: turn.pass || '', style: 'width:120px' });
+      wrap.append(el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Test this network' }), el('button', { text: '🩺 Run the connection test', onclick: () => testNetwork(res) }), res),
+        el('details', { class: 'ms-adv' }, el('summary', { text: 'Your own relay server (for networks that block everything else)' }),
+          el('p', { class: 'dim', style: 'font-size:.8rem', text: 'Only needed if the test above shows ✗ for both direct and relay. A TURN server from any provider works (some have free tiers). Saved on this computer only; one side having it is usually enough. Takes effect when you next connect.' }),
+          el('div', { class: 'row' }, url), el('div', { class: 'row' }, user, pass, el('div', { class: 'grow' }),
+            el('button', { class: 'small ghost', text: 'Clear', onclick: () => { LS.set('tf-turn', null); toast('Removed your relay server'); draw(); } }),
+            el('button', { class: 'small primary', text: 'Save', onclick: () => { if (url.value.trim() && !/^turns?:/.test(url.value.trim())) return toast('The address should start with turn: or turns:', true); LS.set('tf-turn', { url: url.value.trim(), user: user.value.trim(), pass: pass.value }); toast('Relay server saved. Reconnect to use it.'); } }))),
+        el('div', { class: 'dim', style: 'font-size:.78rem', text: 'How it works: the apps meet through a free public server, then talk directly to each other. Nothing about your game is stored on that server. If a direct link isn\'t possible, the traffic goes through a relay server instead. If the link drops, the app reconnects by itself and sends anything you did in the meantime.' }));
+    };
+    draw();
+    const iv = setInterval(() => { if (!document.body.contains(wrap)) return clearInterval(iv); if (!wrap.contains(document.activeElement)) draw(); }, 3000);
+  }
   // ================= SPEED & MOVEMENT =================
   function speedSummary(sh, t) {
     const E = ED(), list = N.speedList(sh, E, t ? t.conds : null);

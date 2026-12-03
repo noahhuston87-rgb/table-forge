@@ -63,7 +63,7 @@
   window.__tfState = () => S; // read-only peek for the automated tests
   let role = null;         // 'host' | 'client'
   let joinCode = null;
-  const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false };
+  const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false, seq: -1, pending: [], rid: 0, done: new Map() };
   const isGM = () => role === 'host';
   let gmView = null; // the map the DM is looking at (players don't move with it)
   const activeMap = () => { if (!S) return null; const id = isGM() ? (gmView && S.maps[gmView] ? gmView : S.activeMapId) : N.mapFor(S, me.id); return id ? S.maps[id] || null : null; };
@@ -74,6 +74,39 @@
   const canMoveToken = t => isGM() || (t && t.ownerId === me.id);
 
   function setNet(kind, text) { $('#netDot').className = 'dot ' + kind; $('#netText').textContent = text; }
+  setTimeout(() => { for (const id of ['#netDot', '#netText']) { const e = $(id); if (e) { e.style.cursor = 'pointer'; e.title = 'Connection details, test and reconnect'; e.addEventListener('click', () => { if (role) openConnection(); }); } } }, 0);
+
+  // ================= CONNECTIONS =================
+  // How the apps find each other: a public "meeting" server (PeerJS) introduces them, then they talk directly.
+  // STUN servers help them find a way through home routers; TURN servers relay the traffic when no direct way exists.
+  // Several of each, so one being down doesn't stop the game. The DM or a player can add their own relay in Settings.
+  function iceServers() {
+    const list = [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
+    const mine = LS.get('tf-turn', null);
+    if (mine && /^turns?:/.test(mine.url || '')) list.unshift({ urls: String(mine.url).split(/[\s,]+/).filter(u => /^turns?:/.test(u)), username: mine.user || '', credential: mine.pass || '' });
+    return list;
+  }
+  const peerOptions = () => ({ debug: 0, config: { iceServers: iceServers(), iceCandidatePoolSize: 4, sdpSemantics: 'unified-plan' } });
+  const NET_FAST = LS.get('tf-net-test', false); // the automated tests shrink the timings
+  const HEARTBEAT = NET_FAST ? 400 : 3000, SLOW_AFTER = NET_FAST ? 1200 : 9000, DEAD_AFTER = NET_FAST ? 2500 : 20000; // ms
+  // how the link is doing, shown next to the dot at the top
+  const link = { rtt: null, kind: '', lastHeard: 0, slow: false };
+  function linkText() { return (link.rtt != null ? ' · ' + link.rtt + ' ms' : '') + (link.kind ? ' · ' + link.kind : ''); }
+  // which route the connection took: same network, direct over the internet, or through a relay server
+  async function routeOf(conn) {
+    try {
+      const pc = conn && conn.peerConnection; if (!pc || !pc.getStats) return '';
+      const st = await pc.getStats(); let pair = null; const by = {};
+      st.forEach(r => { by[r.id] = r; if (r.type === 'transport' && r.selectedCandidatePairId) pair = r.selectedCandidatePairId; });
+      if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && (r.nominated || r.selected) && r.state === 'succeeded') pair = r.id; });
+      const p = by[pair]; const loc = p && by[p.localCandidateId], rem = p && by[p.remoteCandidateId]; if (!loc) return '';
+      const t = [loc.candidateType, rem && rem.candidateType];
+      return t.includes('relay') ? 'via relay' : t.every(x => x === 'host') ? 'same network' : 'direct';
+    } catch (e) { return ''; }
+  }
 
   // ================= HOSTING (DM) =================
   async function hostGame(game) {
@@ -87,53 +120,95 @@
     showTable();
     startHostPeer();
   }
+  let hostSweep = null, hostFails = 0;
   async function startHostPeer() {
     clearTimeout(net.retry);
     setNet('warn', 'Starting…');
     const ok = await window.peerReady;
     if (role !== 'host') return;
-    if (!ok) { setNet('off', 'Offline (no internet), solo only'); return; }
-    const peer = new window.Peer(PEER_PREFIX + S.id, { debug: 0 });
+    if (!ok) { setNet('off', 'Offline (no internet), solo only'); net.retry = setTimeout(() => { if (role === 'host' && !net.peer) location.reload(); }, 60000); return; }
+    const peer = new window.Peer(PEER_PREFIX + S.id, peerOptions());
     net.peer = peer;
-    peer.on('open', () => { updateHostStatus(); });
+    peer.on('open', () => { hostFails = 0; updateHostStatus(); });
     peer.on('connection', conn => hostAccept(conn));
-    peer.on('disconnected', () => { if (net.closing || net.peer !== peer) return; setNet('warn', 'Reconnecting…'); setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) { } }, 2000); });
+    // lost the meeting server: players already connected keep playing; new ones can join again once it's back
+    peer.on('disconnected', () => { if (net.closing || net.peer !== peer) return; setNet('warn', net.conns.size ? 'Hosting (re-joining the meeting server…)' : 'Reconnecting…'); hostRetry(peer); });
     peer.on('error', e => {
       if (net.peer !== peer || net.closing) return;
-      if (e.type === 'unavailable-id') { setNet('warn', 'Game busy, retrying. Is it open in another tab?'); peer.destroy(); net.retry = setTimeout(startHostPeer, 5000); }
-      else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { setNet('warn', 'Connection problem, retrying…'); peer.destroy(); net.retry = setTimeout(startHostPeer, 5000); }
+      if (e.type === 'unavailable-id') { setNet('warn', 'Game busy, retrying. Is it open in another tab or on another computer?'); peer.destroy(); net.retry = setTimeout(startHostPeer, 4000 + Math.random() * 2000); }
+      else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
+        // don't throw away players' working connections because the meeting server hiccupped
+        if (net.conns.size) { setNet('warn', 'Hosting (meeting server unreachable, retrying…)'); hostRetry(peer); }
+        else { setNet('warn', 'Connection problem, retrying…'); peer.destroy(); net.retry = setTimeout(startHostPeer, backoff(++hostFails)); }
+      }
     });
+    clearInterval(hostSweep);
+    hostSweep = setInterval(() => { // drop players whose connection died without saying so (closed laptop, lost Wi-Fi)
+      if (role !== 'host') return clearInterval(hostSweep);
+      const now = Date.now(); let gone = false;
+      for (const [k, c] of net.conns) if (c.pid && now - (c.lastHeard || 0) > DEAD_AFTER + (NET_FAST ? 500 : 5000)) { net.conns.delete(k); try { c.close(); } catch (e) { } gone = true; }
+      if (gone) { broadcastPresence(); updateHostStatus(); }
+    }, NET_FAST ? 500 : 5000);
   }
+  function hostRetry(peer) {
+    clearTimeout(net.retry);
+    net.retry = setTimeout(() => {
+      if (net.peer !== peer || net.closing || role !== 'host') return;
+      if (peer.destroyed) return startHostPeer();
+      if (peer.disconnected) { try { peer.reconnect(); } catch (e) { } hostFails++; if (!net.conns.size && hostFails > 4) { peer.destroy(); startHostPeer(); return; } hostRetry(peer); }
+      else updateHostStatus();
+    }, backoff(hostFails + 1));
+  }
+  function backoff(n) { return Math.min(15000, 800 * Math.pow(1.7, Math.max(0, n - 1))) * (0.8 + Math.random() * 0.4); }
   function updateHostStatus() {
-    const n = new Set([...net.conns.values()].map(c => c.pid).filter(Boolean)).size;
-    setNet('on', 'Hosting · ' + n + ' player' + (n === 1 ? '' : 's') + ' connected');
+    const ps = [...net.conns.values()].filter(c => c.pid);
+    const n = new Set(ps.map(c => c.pid)).size;
+    const slow = ps.filter(c => c.rtt > 400 || Date.now() - (c.lastHeard || 0) > SLOW_AFTER).length;
+    setNet(slow ? 'warn' : 'on', 'Hosting · ' + n + ' player' + (n === 1 ? '' : 's') + ' connected' + (slow ? ' · ' + slow + ' slow' : '') + (net.peer && net.peer.disconnected ? ' · new players can\'t join right now' : ''));
   }
   function hostAccept(conn) {
-    conn.on('data', d => hostRecv(conn, d));
-    const gone = () => { net.conns.delete(conn.peer); broadcastPresence(); updateHostStatus(); };
+    conn.lastHeard = Date.now(); conn.seq = 0;
+    conn.on('data', d => { conn.lastHeard = Date.now(); hostRecv(conn, d); });
+    const gone = () => { if (net.conns.get(conn.peer) === conn) { net.conns.delete(conn.peer); broadcastPresence(); updateHostStatus(); } };
     conn.on('close', gone); conn.on('error', gone);
+    conn.on('open', () => routeOf(conn).then(k => { conn.kind = k; renderPeople(); }));
+    setTimeout(() => { if (!conn.pid) try { conn.close(); } catch (e) { } }, 60000); // never said hello
   }
+  // everything to one player goes through here, numbered, so they can tell if something got lost
+  function sendTo(conn, msg) { if (!conn.open) return false; if (msg.t === 'ops' || msg.t === 'fx') msg.s = ++conn.seq; try { conn.send(msg); return true; } catch (e) { return false; } }
+  function welcome(conn, kind) { conn.seq = 0; sendTo(conn, { t: kind || 'welcome', you: conn.pid, state: N.viewFor(S, conn.pid), hostNow: Date.now(), s: 0 }); }
   function hostRecv(conn, d) {
     if (!d || typeof d !== 'object') return;
+    if (d.t === 'ping') { conn.rtt = d.rtt == null ? conn.rtt : Math.max(0, Math.min(99999, Number(d.rtt) || 0)); if (d.kind) conn.kind = String(d.kind).slice(0, 20); sendTo(conn, { t: 'pong', n: d.n, s: conn.seq, hostNow: Date.now() }); return; }
     if (d.t === 'hello') {
       const pid = String(d.id || '').slice(0, 40);
       if (!pid) return;
       if (pid === S.gmId) { conn.send({ t: 'err', fatal: true, msg: "You're the DM of this game. Open it from the home screen under 'Your games' instead." }); setTimeout(() => conn.close(), 500); return; }
       if (d.web && !S.allowWeb) { conn.send({ t: 'err', fatal: true, msg: "The DM hasn't switched on web browser joining for this game. Ask them to turn it on (Invite players → Allow web browser players), or join with the Table Forge app." }); setTimeout(() => conn.close(), 500); return; }
+      // the same player reconnecting: the old link is dead, drop it so they don't get everything twice
+      for (const [k, c] of net.conns) if (c !== conn && c.pid === pid) { net.conns.delete(k); try { c.close(); } catch (e) { } }
       conn.pid = pid; conn.web = !!d.web; net.conns.set(conn.peer, conn);
+      if (!net.done.has(pid)) net.done.set(pid, []);
       hostCommit(N.handleRequest(S, { type: 'player.upsert', name: d.name, color: d.color }, { id: pid }));
-      conn.send({ t: 'welcome', you: pid, state: N.viewFor(S, pid), hostNow: Date.now() });
+      welcome(conn);
       broadcastPresence(); updateHostStatus();
       return;
     }
-    if (d.t === 'audio.get' && conn.pid) { // a player needs an uploaded music/sound file
+    if (!conn.pid) return;
+    if (d.t === 'resync') { welcome(conn, 'state'); return; } // the player missed something: send them everything again
+    if (d.t === 'audio.get') { // a player needs an uploaded music/sound file
       DB.get(String(d.id), 'audio').then(rec => conn.send({ t: 'audio.data', id: d.id, data: rec ? rec.data : null })).catch(() => conn.send({ t: 'audio.data', id: d.id, data: null }));
       return;
     }
-    if (d.t === 'req' && conn.pid) {
+    if (d.t === 'req') {
+      // every action has a number; one that arrives twice (sent again after a reconnect) is only done once
+      const rid = d.r ? String(d.r).slice(0, 40) : null; const done = net.done.get(conn.pid) || [];
+      if (rid && done.includes(rid)) { conn.send({ t: 'ack', r: rid }); return; }
       const res = N.handleRequest(S, d.req || {}, { id: conn.pid, isGM: false });
+      if (rid) { done.push(rid); if (done.length > 400) done.splice(0, done.length - 400); net.done.set(conn.pid, done); }
       if (res.error) conn.send({ t: 'err', msg: res.error });
       hostCommit(res);
+      if (rid) try { conn.send({ t: 'ack', r: rid }); } catch (e) { }
     }
   }
   function hostCommit(res) {
@@ -147,7 +222,7 @@
     for (const conn of net.conns.values()) {
       if (!conn.open || !conn.pid) continue;
       const ops = N.opsFor(res.ops, conn.pid).concat(jOps.length ? N.journalDiff(S, before.get(conn.pid), conn.pid, changed) : []);
-      try { if (ops.length) conn.send({ t: 'ops', ops }); if (res.transient.length) conn.send({ t: 'fx', fx: res.transient }); } catch (e) { }
+      if (ops.length) sendTo(conn, { t: 'ops', ops }); if (res.transient.length) sendTo(conn, { t: 'fx', fx: res.transient });
     }
     onOps(res.ops); onFx(res.transient);
     if (res.ops.length) saveSoon();
@@ -162,66 +237,115 @@
   function saveNow() { if (role !== 'host' || !S) return Promise.resolve(); clearTimeout(saveTimer); S.updatedAt = Date.now(); return DB.put(N.clone(S)).catch(e => toast('Could not save the game: ' + e.message, true)); }
 
   // ================= JOINING (players) =================
+  let joinFails = 0, beat = null;
   async function joinGame(code) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
     if (!code) return toast('Paste the invite link or game code first', true);
-    role = 'client'; joinCode = code; S = null;
+    if (role !== 'client' || joinCode !== code) { S = null; net.pending = []; joinFails = 0; }
+    role = 'client'; joinCode = code;
     history.replaceState(null, '', '#join=' + code);
-    showTable();
-    setNet('warn', 'Connecting…');
+    if (!S || $('#table').classList.contains('hidden')) showTable();
+    setNet('warn', S ? 'Reconnecting…' : 'Connecting…');
     const ok = await window.peerReady;
     if (role !== 'client') return;
     if (!ok) { setNet('off', 'No internet connection service'); hint('Could not load the connection service. Check your internet connection and reload.'); return; }
-    const peer = new window.Peer({ debug: 0 });
+    try { net.peer && !net.peer.destroyed && net.peer.destroy(); } catch (e) { }
+    const peer = new window.Peer(peerOptions());
     net.peer = peer;
     peer.on('open', () => clientConnect());
     peer.on('error', e => {
       if (net.peer !== peer || net.closing) return;
-      if (e.type === 'peer-unavailable') { setNet('off', "No game with code " + joinCode + " is open right now"); if (!S) hint("No game with code " + joinCode + " is open right now.\nCheck the code with your DM, and ask them to open the game.\nThis keeps trying by itself."); scheduleRejoin(); }
-      else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { setNet('warn', 'Connection problem, retrying…'); scheduleRejoin(true); }
+      if (e.type === 'peer-unavailable') { setNet('off', "No game with code " + joinCode + " is open right now · retrying"); if (!S) hint("No game with code " + joinCode + " is open right now.\nCheck the code with your DM, and ask them to open the game.\nThis keeps trying by itself."); scheduleRejoin(); }
+      else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
+        if (net.conn && net.conn.open) { try { peer.reconnect(); } catch (er) { } return; } // still talking to the DM: just re-join the meeting server quietly
+        setNet('warn', 'Connection problem, retrying…'); scheduleRejoin(true);
+      }
     });
-    peer.on('disconnected', () => { if (net.closing || net.peer !== peer) return; try { peer.reconnect(); } catch (e) { } });
+    peer.on('disconnected', () => { if (net.closing || net.peer !== peer) return; setTimeout(() => { try { if (net.peer === peer && !peer.destroyed && peer.disconnected) peer.reconnect(); } catch (e) { } }, 1000); });
   }
-  function scheduleRejoin(fullRestart) {
+  function scheduleRejoin(fullRestart, soon) {
     clearTimeout(net.retry);
+    const wait = soon ? 300 : backoff(++joinFails);
     net.retry = setTimeout(() => {
       if (role !== 'client' || net.closing) return;
-      if (fullRestart || !net.peer || net.peer.destroyed) { try { net.peer && net.peer.destroy(); } catch (e) { } joinGame(joinCode); }
+      if (fullRestart || !net.peer || net.peer.destroyed || net.peer.disconnected) joinGame(joinCode);
       else clientConnect();
-    }, 4000);
+    }, wait);
   }
   function clientConnect() {
     if (!net.peer || net.peer.destroyed) return;
     try { net.conn && net.conn.close(); } catch (e) { }
     const conn = net.peer.connect(PEER_PREFIX + joinCode, { reliable: true });
-    net.conn = conn;
+    net.conn = conn; net.seq = -1; link.lastHeard = Date.now(); link.kind = '';
     // some networks need a relay and take a while to connect, so wait up to 30 s before trying again
     const slow = setTimeout(() => { if (!conn.open && net.conn === conn) setNet('warn', 'Still connecting… (some networks take up to 30 seconds)'); }, 8000);
     const t = setTimeout(() => { if (!conn.open && net.conn === conn) { setNet('off', "Can't reach the DM. Check the code, and that the DM's game is open. Retrying…"); if (!S) hint("Can't reach the DM's game yet.\nCheck the game code (" + joinCode + ") is right, and that the DM has the game open.\nThis keeps trying by itself."); scheduleRejoin(); } }, 30000);
-    conn.on('open', () => { clearTimeout(t); clearTimeout(slow); conn.send({ t: 'hello', id: me.id, name: me.name, color: me.color, web: !DESKTOP }); });
-    conn.on('data', clientRecv);
-    conn.on('close', () => { if (net.conn !== conn || net.closing) return; setNet('warn', 'Lost the DM, reconnecting…'); scheduleRejoin(); });
+    conn.on('open', () => { clearTimeout(t); clearTimeout(slow); link.lastHeard = Date.now(); conn.send({ t: 'hello', id: me.id, name: me.name, color: me.color, web: !DESKTOP }); startBeat(conn); routeOf(conn).then(k => { link.kind = k; }); });
+    conn.on('data', d => { if (net.conn !== conn) return; link.lastHeard = Date.now(); if (link.slow) { link.slow = false; if (S) setNet('on', 'Connected' + linkText()); } clientRecv(d); });
+    const lost = () => { if (net.conn !== conn || net.closing) return; clearInterval(beat); setNet('warn', 'Lost the DM, reconnecting…'); scheduleRejoin(false, joinFails === 0); };
+    conn.on('close', lost); conn.on('error', lost);
   }
+  // heartbeat: notice a dead link in seconds instead of minutes, and measure the delay
+  function startBeat(conn) {
+    clearInterval(beat); let n = 0; const sent = new Map();
+    conn._pong = d => { const t0 = sent.get(d.n); if (t0) { link.rtt = Math.round(performance.now() - t0); sent.delete(d.n); }
+      if (typeof d.s === 'number' && net.seq >= 0 && d.s > net.seq) resync('missed ' + (d.s - net.seq)); // something got lost on the way
+      if (S && !link.slow) setNet(link.rtt > 400 ? 'warn' : 'on', 'Connected' + linkText()); };
+    beat = setInterval(() => {
+      if (net.conn !== conn || role !== 'client') return clearInterval(beat);
+      const quiet = Date.now() - link.lastHeard;
+      if (quiet > DEAD_AFTER) { clearInterval(beat); setNet('warn', 'Lost the DM, reconnecting…'); try { conn.close(); } catch (e) { } if (net.conn === conn) scheduleRejoin(true, true); return; }
+      if (quiet > SLOW_AFTER && S) { link.slow = true; setNet('warn', 'Connection slow… (' + Math.round(quiet / 1000) + ' s)'); }
+      if (conn.open) { sent.set(++n, performance.now()); if (sent.size > 20) sent.delete(sent.keys().next().value); try { conn.send({ t: 'ping', n, rtt: link.rtt, kind: link.kind }); } catch (e) { } }
+    }, HEARTBEAT);
+  }
+  let resyncAt = 0;
+  function resync(why) { if (!net.conn || !net.conn.open || Date.now() - resyncAt < (NET_FAST ? 300 : 1500)) return; resyncAt = Date.now(); net.seq = -1; try { net.conn.send({ t: 'resync', why }); } catch (e) { } }
   function clientRecv(d) {
     if (!d || typeof d !== 'object') return;
-    if (d.t === 'welcome') {
-      S = N.upgrade(d.state); me.id = d.you; setNet('on', 'Connected'); clockSkew = (d.hostNow || Date.now()) - Date.now();
-      setTimeout(autoKeepAll, 1500);
-      const joins = LS.get('tf-joins', []).filter(j => j.code !== joinCode); joins.unshift({ code: joinCode, name: S.name, at: Date.now() }); LS.set('tf-joins', joins.slice(0, 12));
-      fitView(true); renderAll(true); checkPendingImport(); applyTheme(); applyMusic();
-    } else if (d.t === 'ops' && S) { for (const op of d.ops) N.apply(S, op); onOps(d.ops); }
+    if (d.t === 'pong') { if (net.conn && net.conn._pong) net.conn._pong(d); if (d.hostNow) clockSkew = clockSkew * 0.8 + (d.hostNow - Date.now() + (link.rtt || 0) / 2) * 0.2; return; }
+    if (d.t === 'ack') { net.pending = net.pending.filter(p => p.r !== d.r); return; }
+    if (typeof d.s === 'number' && (d.t === 'ops' || d.t === 'fx')) { // numbered updates: if one went missing, ask for everything again
+      if (net.seq < 0) return; // waiting for a fresh copy
+      if (d.s !== net.seq + 1) { resync('gap'); return; }
+      net.seq = d.s;
+    }
+    if (d.t === 'welcome' || d.t === 'state') {
+      const first = !S || d.t === 'welcome' && !net.everConnected;
+      S = N.upgrade(d.state); me.id = d.you; net.seq = d.s || 0; joinFails = 0; net.everConnected = true;
+      setNet('on', 'Connected' + linkText()); clockSkew = (d.hostNow || Date.now()) - Date.now();
+      if (d.t === 'welcome') {
+        setTimeout(autoKeepAll, 1500);
+        const joins = LS.get('tf-joins', []).filter(j => j.code !== joinCode); joins.unshift({ code: joinCode, name: S.name, at: Date.now() }); LS.set('tf-joins', joins.slice(0, 12));
+        // anything done while the link was down goes now (the DM ignores repeats)
+        const now = Date.now(); const keep = net.pending.filter(p => now - p.at < 5 * 60000); const dropped = net.pending.length - keep.length; net.pending = keep;
+        for (const p of keep) try { net.conn.send({ t: 'req', req: p.req, r: p.r }); } catch (e) { }
+        if (keep.length) toast('Back online: sent ' + keep.length + ' thing' + (keep.length === 1 ? '' : 's') + ' you did while disconnected'); if (dropped) toast(dropped + ' older action' + (dropped === 1 ? ' was' : 's were') + ' too old to send', true);
+      }
+      fitView(first); renderAll(true); if (first) checkPendingImport(); applyTheme(); applyMusic(); hint('');
+    } else if (d.t === 'ops' && S) { try { for (const op of d.ops) N.apply(S, op); onOps(d.ops); } catch (e) { console.error(e); resync('apply'); } }
     else if (d.t === 'audio.data') { const w = audioWaiters.get(d.id); if (w) { audioWaiters.delete(d.id); w(d.data); } }
     else if (d.t === 'fx') onFx(d.fx);
     else if (d.t === 'presence') { net.online = new Set(d.online || []); renderPeople(); }
     else if (d.t === 'err') { toast(d.msg || 'Not allowed', true); if (d.fatal) leave(); }
   }
+  // come back straight away when the computer wakes up or the Wi-Fi returns
+  const wake = () => { if (role === 'client' && !net.closing && (!net.conn || !net.conn.open || Date.now() - link.lastHeard > SLOW_AFTER)) { joinFails = 0; scheduleRejoin(!net.peer || net.peer.disconnected || net.peer.destroyed, true); }
+    if (role === 'host' && net.peer && net.peer.disconnected && !net.peer.destroyed) { hostFails = 0; hostRetry(net.peer); } };
+  window.addEventListener('online', wake);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  window.addEventListener('offline', () => { if (role) setNet('off', 'No internet · will reconnect by itself'); });
 
   // one function for every action, host or player
   function request(req) {
     if (!S) return;
-    if (role === 'host') { const res = N.handleRequest(S, req, { id: me.id, isGM: true }); if (res.error) toast(res.error, true); hostCommit(res); }
-    else if (net.conn && net.conn.open) net.conn.send({ t: 'req', req });
-    else toast('Not connected to the DM right now', true);
+    if (role === 'host') { const res = N.handleRequest(S, req, { id: me.id, isGM: true }); if (res.error) toast(res.error, true); hostCommit(res); return; }
+    // players: every action is numbered and kept until the DM confirms it, so nothing is lost if the link drops
+    const r = me.id.slice(-6) + '-' + Date.now().toString(36) + '-' + (++net.rid).toString(36);
+    if (['ping', 'token.preview'].includes(req.type)) { if (net.conn && net.conn.open) try { net.conn.send({ t: 'req', req }); } catch (e) { } return; } // not worth sending later
+    net.pending.push({ r, req, at: Date.now() }); if (net.pending.length > 300) net.pending.shift();
+    if (net.conn && net.conn.open && net.seq >= 0) { try { net.conn.send({ t: 'req', req, r }); } catch (e) { } }
+    else if (!net.warnedOffline || Date.now() - net.warnedOffline > 15000) { net.warnedOffline = Date.now(); toast('Not connected right now · this will be sent when you reconnect', true); }
   }
 
   function leave() {
@@ -231,6 +355,7 @@
     try { net.conn && net.conn.close(); } catch (e) { }
     for (const c of net.conns.values()) try { c.close(); } catch (e) { }
     try { net.peer && net.peer.destroy(); } catch (e) { }
+    clearInterval(beat); clearInterval(hostSweep); net.pending = []; net.seq = -1; net.everConnected = false;
     net.peer = null; net.conn = null; net.conns.clear(); net.online.clear();
     setTimeout(() => { net.closing = false; }, 50);
     S = null; role = null; joinCode = null; closeModal(); stopAllAudio(); applyTheme();
