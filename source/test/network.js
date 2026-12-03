@@ -23,8 +23,14 @@ const shots = process.env.SHOTS || '/tmp/tfshots';
   await pl.goto(APP + '#join=' + code); await pl.waitForFunction(() => document.querySelector('#netText').textContent.includes('Connected'));
   const say = async (p, text) => { await p.click('#tabs button[data-tab=chat]'); await p.fill('#chatInput', text); await p.press('#chatInput', 'Enter'); };
   const chatOf = p => p.evaluate(() => window.__tfState().chat.map(c => c.text).filter(Boolean));
-  await sleep(1200); const st = await pl.textContent('#netText'); if (!/Connected · \d+ ms/.test(st)) throw new Error('no delay shown: ' + st);
+  await sleep(1200); const st = await pl.textContent('#netText'); if (!/Connected/.test(st)) throw new Error('not connected: ' + st);
 
+  // the signal bars: player sees their delay, the DM sees the player's bars on their name
+  const sig = await pl.evaluate(() => ({ cls: document.querySelector('#netSig .bars').className, ms: document.querySelector('#netSig .ms').textContent, hidden: document.querySelector('#netSig').classList.contains('hidden') }));
+  if (sig.hidden || !/q[34]/.test(sig.cls) || !/\d+ ms/.test(sig.ms)) throw new Error('player signal bar wrong: ' + JSON.stringify(sig));
+  await sleep(1800); if (!(await gm.$('#people .chip:has-text("Rowan") .bars.q4, #people .chip:has-text("Rowan") .bars.q3'))) throw new Error('no bars on the player chip for the DM');
+  if (!(await pl.$('#people .chip:has-text("Rowan") .bars'))) throw new Error('no bars on my own chip');
+  await pl.screenshot({ path: shots + '/signal.png', clip: { x: 0, y: 0, width: 1300, height: 60 } });
   // 1. an update gets lost, then another arrives: the gap is noticed and the player gets a fresh copy
   await pl.evaluate(() => window.__fpDropNext(1)); await say(gm, 'lost one'); await sleep(100); await say(gm, 'next one'); await sleep(800);
   let c = await chatOf(pl); if (!c.includes('lost one') || !c.includes('next one')) throw new Error('gap not repaired: ' + c);
@@ -36,6 +42,7 @@ const shots = process.env.SHOTS || '/tmp/tfshots';
   await pl.evaluate(() => window.__fpCut(4000)); await sleep(300);
   await say(pl, 'typed while cut off'); await sleep(1600);
   const mid = await pl.textContent('#netText'); if (!/slow|Lost|Reconnect|Connecting/i.test(mid)) throw new Error('silent link not noticed: ' + mid);
+  const lowSig = await pl.evaluate(() => document.querySelector('#netSig .bars').className); if (!/q[01]/.test(lowSig)) throw new Error('bar did not drop when the link died: ' + lowSig);
   await pl.waitForFunction(() => /Connected/.test(document.querySelector('#netText').textContent), null, { timeout: 15000 }); await sleep(800);
   let dm = await chatOf(gm); if (dm.filter(x => x === 'typed while cut off').length !== 1) throw new Error('message during outage: ' + JSON.stringify(dm));
   // 4. the DM's confirmation gets lost: the player sends it again after reconnecting, but the DM only does it once

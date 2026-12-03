@@ -74,7 +74,7 @@
   const canMoveToken = t => isGM() || (t && t.ownerId === me.id);
 
   function setNet(kind, text) { $('#netDot').className = 'dot ' + kind; $('#netText').textContent = text; }
-  setTimeout(() => { for (const id of ['#netDot', '#netText']) { const e = $(id); if (e) { e.style.cursor = 'pointer'; e.title = 'Connection details, test and reconnect'; e.addEventListener('click', () => { if (role) openConnection(); }); } } }, 0);
+  setTimeout(() => { for (const id of ['#netDot', '#netText', '#netSig']) { const e = $(id); if (e) { e.style.cursor = 'pointer'; e.title = 'Connection details, test and reconnect'; e.addEventListener('click', () => { if (role) openConnection(); }); } } }, 0);
 
   // ================= CONNECTIONS =================
   // How the apps find each other: a public "meeting" server (PeerJS) introduces them, then they talk directly.
@@ -94,7 +94,28 @@
   const HEARTBEAT = NET_FAST ? 400 : 3000, SLOW_AFTER = NET_FAST ? 1200 : 9000, DEAD_AFTER = NET_FAST ? 2500 : 20000; // ms
   // how the link is doing, shown next to the dot at the top
   const link = { rtt: null, kind: '', lastHeard: 0, slow: false };
-  function linkText() { return (link.rtt != null ? ' · ' + link.rtt + ' ms' : '') + (link.kind ? ' · ' + link.kind : ''); }
+  // 0 = no connection … 4 = excellent, from the delay and how long since we last heard anything
+  function quality(rtt, quietMs, up) { if (!up) return 0; if (quietMs > SLOW_AFTER) return 1; if (rtt == null) return 2; return rtt < 80 ? 4 : rtt < 180 ? 3 : rtt < 400 ? 2 : 1; }
+  const QWORD = ['No connection', 'Poor', 'OK', 'Good', 'Excellent'];
+  function sigBars(q, small) { return el('span', { class: 'bars q' + q + (small ? ' small' : '') }, el('i'), el('i'), el('i'), el('i')); }
+  function updateSig() {
+    const box = $('#netSig'); if (!box) return;
+    if (!role || !S) { box.classList.add('hidden'); return; }
+    let q, ms, tip;
+    if (role === 'client') {
+      const up = !!(net.conn && net.conn.open && net.seq >= 0); const quiet = Date.now() - link.lastHeard;
+      q = quality(link.rtt, quiet, up); ms = up ? link.rtt : null;
+      tip = up ? QWORD[q] + ' connection to the DM' + (link.rtt != null ? ' · ' + link.rtt + ' ms delay' : '') + (link.kind ? ' · ' + link.kind : '') + (quiet > SLOW_AFTER ? ' · nothing heard for ' + Math.round(quiet / 1000) + ' s' : '') : 'Not connected to the DM';
+    } else {
+      const ps = [...net.conns.values()].filter(c => c.pid);
+      if (!ps.length) { q = net.peer && !net.peer.disconnected ? 4 : 1; ms = null; tip = net.peer && !net.peer.disconnected ? 'Hosting, no players yet' : 'Re-joining the meeting server'; }
+      else { const each = ps.map(c => ({ c, q: quality(c.rtt, Date.now() - (c.lastHeard || 0), c.open) })); const worst = each.reduce((a, b) => b.q < a.q ? b : a);
+        q = worst.q; ms = worst.c.rtt; tip = each.map(x => playerName(x.c.pid) + ': ' + QWORD[x.q] + (x.c.rtt != null ? ' (' + x.c.rtt + ' ms)' : '')).join('\n') + '\n(the bar shows the weakest player)'; }
+    }
+    box.classList.remove('hidden'); box.querySelector('.bars').className = 'bars q' + q; box.querySelector('.ms').textContent = ms != null ? ms + ' ms' : (q ? '' : '—'); box.title = tip + '\nClick for details';
+  }
+  setInterval(updateSig, 1000);
+  function linkText() { return link.kind ? ' · ' + link.kind : ''; }
   // which route the connection took: same network, direct over the internet, or through a relay server
   async function routeOf(conn) {
     try {
@@ -142,8 +163,9 @@
         else { setNet('warn', 'Connection problem, retrying…'); peer.destroy(); net.retry = setTimeout(startHostPeer, backoff(++hostFails)); }
       }
     });
-    clearInterval(hostSweep);
-    hostSweep = setInterval(() => { // drop players whose connection died without saying so (closed laptop, lost Wi-Fi)
+    clearInterval(hostSweep); let tick = 0;
+    hostSweep = setInterval(() => {
+      if (++tick % (NET_FAST ? 4 : 1) === 0 && net.conns.size && role === 'host') broadcastPresence(); // share everyone's connection bars; also drop players whose connection died without saying so (closed laptop, lost Wi-Fi)
       if (role !== 'host') return clearInterval(hostSweep);
       const now = Date.now(); let gone = false;
       for (const [k, c] of net.conns) if (c.pid && now - (c.lastHeard || 0) > DEAD_AFTER + (NET_FAST ? 500 : 5000)) { net.conns.delete(k); try { c.close(); } catch (e) { } gone = true; }
@@ -227,9 +249,10 @@
     onOps(res.ops); onFx(res.transient);
     if (res.ops.length) saveSoon();
   }
+  function linkInfo() { const o = {}; for (const c of net.conns.values()) if (c.pid) o[c.pid] = { rtt: c.rtt == null ? null : c.rtt, q: quality(c.rtt, Date.now() - (c.lastHeard || 0), c.open) }; return o; }
   function broadcastPresence() {
-    net.online = new Set([S.gmId, ...[...net.conns.values()].map(c => c.pid).filter(Boolean)]);
-    for (const c of net.conns.values()) if (c.open) try { c.send({ t: 'presence', online: [...net.online] }); } catch (e) { }
+    net.online = new Set([S.gmId, ...[...net.conns.values()].map(c => c.pid).filter(Boolean)]); net.links = linkInfo();
+    for (const c of net.conns.values()) if (c.open) try { c.send({ t: 'presence', online: [...net.online], links: net.links }); } catch (e) { }
     renderPeople();
   }
   let saveTimer = null;
@@ -326,7 +349,7 @@
     } else if (d.t === 'ops' && S) { try { for (const op of d.ops) N.apply(S, op); onOps(d.ops); } catch (e) { console.error(e); resync('apply'); } }
     else if (d.t === 'audio.data') { const w = audioWaiters.get(d.id); if (w) { audioWaiters.delete(d.id); w(d.data); } }
     else if (d.t === 'fx') onFx(d.fx);
-    else if (d.t === 'presence') { net.online = new Set(d.online || []); renderPeople(); }
+    else if (d.t === 'presence') { net.online = new Set(d.online || []); net.links = d.links || {}; renderPeople(); }
     else if (d.t === 'err') { toast(d.msg || 'Not allowed', true); if (d.fatal) leave(); }
   }
   // come back straight away when the computer wakes up or the Wi-Fi returns
@@ -480,7 +503,8 @@
     for (const id of ids) {
       const p = S.players[id]; const on = net.online.has(id) || (role === 'host' && id === me.id) || id === me.id;
       if (!on && id !== S.gmId) continue;
-      box.appendChild(el('span', { class: 'chip', style: 'border-color:' + p.color }, el('span', { class: 'dot ' + (on ? 'on' : 'off') }), (id === S.gmId ? '★ ' : '') + p.name + (id === me.id ? ' (you)' : '')));
+      const li = id === S.gmId ? null : id === me.id && role === 'client' ? { rtt: link.rtt, q: quality(link.rtt, Date.now() - link.lastHeard, !!(net.conn && net.conn.open)) } : (net.links || {})[id];
+      box.appendChild(el('span', { class: 'chip', style: 'border-color:' + p.color, title: li ? QWORD[li.q] + ' connection' + (li.rtt != null ? ' · ' + li.rtt + ' ms' : '') : '' }, el('span', { class: 'dot ' + (on ? 'on' : 'off') }), (id === S.gmId ? '★ ' : '') + p.name + (id === me.id ? ' (you)' : ''), li && on ? sigBars(li.q, true) : null, li && on && li.rtt != null ? el('small', { class: 'chipms', text: li.rtt + 'ms' }) : null));
     }
   }
   $('#leaveBtn').onclick = () => { if (role === 'host' && net.conns.size) askConfirm('Leave the game?', 'Your players will be disconnected until you open the game again. Your game is saved.', 'Leave', leave); else leave(); };
