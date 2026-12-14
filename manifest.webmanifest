@@ -1,0 +1,17 @@
+{
+  "name": "Table Forge",
+  "short_name": "Table Forge",
+  "description": "A free virtual tabletop for D&D 5e (2014 and 2024 rules). The DM hosts, everyone else joins with a link.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1610",
+  "theme_color": "#1b1610",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
