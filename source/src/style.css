@@ -802,3 +802,10 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .bars.q4 i{background:#2ecc71}.bars.q3 i:nth-child(-n+3){background:#9acd32}.bars.q2 i:nth-child(-n+2){background:#e6b422}.bars.q1 i:nth-child(1){background:#e74c3c}
 .bars.q0 i{background:#8884}
 .chipms{font-size:.65rem;opacity:.75;margin-left:3px;font-variant-numeric:tabular-nums}
+.userpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.usercard{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 8px;text-transform:none;letter-spacing:0;border:2px solid var(--line);border-top:4px solid var(--uc);background:rgba(255,255,255,.03);min-height:150px}
+.usercard .avatar{width:64px;height:64px;font-size:1.6rem;display:flex;align-items:center;justify-content:center;color:#fff;background-size:cover;background-position:center}
+.usercard b{font-size:1.05rem}.usercard small{font-size:.75rem;line-height:1.2;text-align:center}
+.usercard:hover,.usercard.on{border-color:var(--uc);box-shadow:0 0 0 1px var(--uc) inset}
+.usercard-dm{border:1px solid var(--line);border-left:4px solid var(--uc);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.usercard-dm .chip{display:inline-flex;align-items:center;gap:2px}

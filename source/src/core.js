@@ -232,6 +232,7 @@
   function upgrade(state) {
     if (!state.init) state.init = { list: [], turn: 0 };
     if (state.edition !== '2014' && state.edition !== '2024') state.edition = '2024';
+    if (!state.accounts || typeof state.accounts !== 'object') state.accounts = {}; // player logins (kept only in the DM's game)
     if (typeof state.allowWeb !== 'boolean') state.allowWeb = false; // the DM must switch on web-browser joining
     if (!state.init.moved) state.init.moved = {};
     if (!state.init.rules) state.init.rules = { limit: true, turnOnly: false };
@@ -810,7 +811,7 @@
   // what a given player may see in a snapshot
   // players never receive secret rolls meant for others, the DM's NPC/monster sheets, or homebrew the DM hasn't shared
   function viewFor(state, playerId) {
-    const s = clone(state);
+    const acc = state.accounts; state.accounts = undefined; const s = clone(state); state.accounts = acc; s.accounts = {}; // never sent to anyone
     s.chat = s.chat.filter(m => !m.to || m.to.includes(playerId));
     for (const id in s.sheets) if (!s.sheets[id].ownerId) delete s.sheets[id];
     upgrade(s);

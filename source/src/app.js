@@ -194,7 +194,7 @@
     const gone = () => { if (net.conns.get(conn.peer) === conn) { net.conns.delete(conn.peer); broadcastPresence(); updateHostStatus(); } };
     conn.on('close', gone); conn.on('error', gone);
     conn.on('open', () => routeOf(conn).then(k => { conn.kind = k; renderPeople(); }));
-    setTimeout(() => { if (!conn.pid) try { conn.close(); } catch (e) { } }, 60000); // never said hello
+    setTimeout(() => { if (!conn.pid && !conn.hello) try { conn.close(); } catch (e) { } }, 60000); // never said hello
   }
   // everything to one player goes through here, numbered, so they can tell if something got lost
   function sendTo(conn, msg) { if (!conn.open) return false; if (msg.t === 'ops' || msg.t === 'fx') msg.s = ++conn.seq; try { conn.send(msg); return true; } catch (e) { return false; } }
@@ -202,20 +202,8 @@
   function hostRecv(conn, d) {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'ping') { conn.rtt = d.rtt == null ? conn.rtt : Math.max(0, Math.min(99999, Number(d.rtt) || 0)); if (d.kind) conn.kind = String(d.kind).slice(0, 20); sendTo(conn, { t: 'pong', n: d.n, s: conn.seq, hostNow: Date.now() }); return; }
-    if (d.t === 'hello') {
-      const pid = String(d.id || '').slice(0, 40);
-      if (!pid) return;
-      if (pid === S.gmId) { conn.send({ t: 'err', fatal: true, msg: "You're the DM of this game. Open it from the home screen under 'Your games' instead." }); setTimeout(() => conn.close(), 500); return; }
-      if (d.web && !S.allowWeb) { conn.send({ t: 'err', fatal: true, msg: "The DM hasn't switched on web browser joining for this game. Ask them to turn it on (Invite players → Allow web browser players), or join with the Table Forge app." }); setTimeout(() => conn.close(), 500); return; }
-      // the same player reconnecting: the old link is dead, drop it so they don't get everything twice
-      for (const [k, c] of net.conns) if (c !== conn && c.pid === pid) { net.conns.delete(k); try { c.close(); } catch (e) { } }
-      conn.pid = pid; conn.web = !!d.web; net.conns.set(conn.peer, conn);
-      if (!net.done.has(pid)) net.done.set(pid, []);
-      hostCommit(N.handleRequest(S, { type: 'player.upsert', name: d.name, color: d.color }, { id: pid }));
-      welcome(conn);
-      broadcastPresence(); updateHostStatus();
-      return;
-    }
+    if (d.t === 'hello') { hostHello(conn, d); return; }
+    if (d.t === 'account') { hostAccount(conn, d); return; }
     if (!conn.pid) return;
     if (d.t === 'resync') { welcome(conn, 'state'); return; } // the player missed something: send them everything again
     if (d.t === 'audio.get') { // a player needs an uploaded music/sound file
@@ -259,6 +247,165 @@
   function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
   function saveNow() { if (role !== 'host' || !S) return Promise.resolve(); clearTimeout(saveTimer); S.updatedAt = Date.now(); return DB.put(N.clone(S)).catch(e => toast('Could not save the game: ' + e.message, true)); }
 
+  // ================= USERS (like Foundry: the DM sets up a user for each player; players pick theirs to join) =================
+  // The DM's game keeps the users. A password is optional. It never leaves the player's computer: it's turned
+  // into a key there (PBKDF2), and the DM's game only keeps a salted hash of that key.
+  const ACC_NAME = /^[\p{L}\p{N} _.'-]{2,30}$/u;
+  const accKey = u => String(u || '').trim().toLowerCase();
+  async function deriveKey(user, pass, code) {
+    if (!pass) return '';
+    if (!(window.crypto && crypto.subtle)) throw new Error('This browser can\'t do secure passwords here. Use the Table Forge app, or open the game over https.');
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pass)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode('tableforge:' + String(code).toUpperCase() + ':' + accKey(user)), iterations: 150000 }, base, 256);
+    return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function sha256(text) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+  async function setAccountKey(acc, key) { if (!key) { acc.salt = null; acc.hash = null; return; } acc.salt = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); acc.hash = await sha256(acc.salt + ':' + key); }
+  async function checkKey(acc, key) { if (!acc) return false; if (!acc.hash) return true; if (!/^[0-9a-f]{64}$/.test(String(key || ''))) return false; const h = await sha256(acc.salt + ':' + key); let diff = 0; for (let i = 0; i < h.length; i++) diff |= h.charCodeAt(i) ^ acc.hash.charCodeAt(i); return diff === 0; }
+  const accountOfPid = pid => Object.values(S.accounts || {}).find(a => a.pid === pid) || null;
+  const tooMany = conn => { const now = Date.now(); conn.tries = (conn.tries || []).filter(t => now - t < 60000); if (conn.tries.length >= 8) return true; conn.tries.push(now); return false; };
+  const guestsAllowed = () => !Object.keys(S.accounts || {}).length || S.allowGuests !== false;
+  // what a joining player sees on the "who are you?" screen
+  function userList() {
+    return Object.values(S.accounts || {}).sort((a, b) => a.user.localeCompare(b.user)).map(a => { const p = S.players[a.pid] || {}; const chars = Object.values(S.sheets).filter(s => s.ownerId === a.pid);
+      return { user: a.user, color: p.color || '#888', chars: chars.map(s => s.name), pic: (chars.find(s => s.portrait && s.portrait.length < 200000) || {}).portrait || '', pass: !!a.hash, online: net.online.has(a.pid) }; });
+  }
+  async function hostHello(conn, d) {
+    let pid = String(d.id || '').slice(0, 40); if (!pid) return; conn.hello = d;
+    if (pid === S.gmId) { conn.send({ t: 'err', fatal: true, msg: "You're the DM of this game. Open it from the home screen under 'Your games' instead." }); setTimeout(() => conn.close(), 500); return; }
+    if (d.web && !S.allowWeb) { conn.send({ t: 'err', fatal: true, msg: "The DM hasn't switched on web browser joining for this game. Ask them to turn it on (Invite players → Allow web browser players), or join with the Table Forge app." }); setTimeout(() => conn.close(), 500); return; }
+    conn.web = !!d.web; let note = '';
+    if (d.auth && d.auth.user) { // remembered from last time
+      const acc = S.accounts[accKey(d.auth.user)];
+      if (!tooMany(conn) && acc && await checkKey(acc, d.auth.key)) return seat(conn, acc.pid, d, acc);
+      note = acc ? 'Your saved password didn\'t work (did the DM change it?). Pick your user again.' : 'Your user was removed from this game. Pick another.';
+    }
+    if (!Object.keys(S.accounts || {}).length) return seat(conn, pid, d, null); // no users set up: everyone joins as themselves
+    if (d.guest && guestsAllowed()) return seat(conn, accountOfPid(pid) ? 'u' + N.uid(12) : pid, d, null);
+    sendPick(conn, note);
+  }
+  function sendPick(conn, note) { try { conn.send({ t: 'pick', users: userList(), guests: guestsAllowed(), game: S.name, note: note || '' }); } catch (e) { } }
+  function seat(conn, pid, d, account) {
+    for (const [k, c] of net.conns) if (c !== conn && c.pid === pid) { net.conns.delete(k); try { c.send({ t: 'err', fatal: true, msg: 'Someone logged in as this user from another window, so this one was signed out.' }); c.close(); } catch (e) { } }
+    conn.pid = pid; conn.account = account ? account.user : null; net.conns.set(conn.peer, conn);
+    if (!net.done.has(pid)) net.done.set(pid, []);
+    const known = S.players[pid];
+    hostCommit(N.handleRequest(S, { type: 'player.upsert', name: account ? (known ? known.name : account.user) : d.name, color: account && known ? known.color : d.color }, { id: pid }));
+    conn.seq = 0; sendTo(conn, { t: 'welcome', you: pid, state: N.viewFor(S, pid), hostNow: Date.now(), s: 0, account: conn.account, users: Object.keys(S.accounts || {}).length });
+    broadcastPresence(); updateHostStatus();
+  }
+  async function hostAccount(conn, d) {
+    const reply = (ok, msg, extra) => { try { conn.send(Object.assign({ t: 'account.res', op: d.op, ok, msg }, extra || {})); } catch (e) { } };
+    if (!conn.hello) return;
+    if (tooMany(conn)) return reply(false, 'Too many tries. Wait a minute and try again.');
+    if (d.op === 'list') return sendPick(conn, '');
+    if (d.op === 'login') {
+      const acc = S.accounts[accKey(d.user)];
+      if (!acc || !(await checkKey(acc, d.key))) return reply(false, acc ? 'Wrong password' : 'That user doesn\'t exist any more');
+      reply(true, 'Logged in', { user: acc.user }); return seat(conn, acc.pid, Object.assign({}, conn.hello, d), acc);
+    }
+    if (d.op === 'guest') {
+      if (!guestsAllowed()) return reply(false, 'The DM only lets people join as one of the users');
+      const base = String(conn.hello.id || ''); reply(true, 'Guest'); return seat(conn, accountOfPid(base) || base === S.gmId ? 'u' + N.uid(12) : base, conn.hello, null);
+    }
+    if (d.op === 'password') {
+      const acc = conn.account && S.accounts[accKey(conn.account)];
+      if (!acc || !(await checkKey(acc, d.key))) return reply(false, 'Your current password is wrong');
+      if (d.newKey && !/^[0-9a-f]{64}$/.test(String(d.newKey))) return reply(false, 'Something went wrong with the new password');
+      await setAccountKey(acc, d.newKey || ''); saveNow(); return reply(true, 'Password changed', { user: acc.user });
+    }
+  }
+  // ---- the player's side ----
+  const logins = () => LS.get('tf-logins', {}) || {};
+  function saveLogin(code, v) { const all = logins(); if (v) all[code] = v; else delete all[code]; LS.set('tf-logins', all); }
+  function guestIdFor(code) { return (LS.get('tf-gid', {}) || {})[code] || LS.get('tf-id', me.id); }
+  function rememberGuestId(code, id) { const all = LS.get('tf-gid', {}) || {}; if (id) all[code] = id; else delete all[code]; LS.set('tf-gid', all); }
+  function accountBtn() {
+    const b = $('#accountBtn'); if (!b) return;
+    const show = role === 'client' && (net.users > 0 || net.picking); b.classList.toggle('hidden', !show); if (!show) return;
+    b.textContent = net.picking ? '👤 Choose your user' : net.account ? '👤 ' + net.account : '👤 Guest';
+    b.classList.toggle('pink', !!net.picking);
+    b.title = net.account ? 'Playing as ' + net.account + ' · switch user or change password' : 'Pick your user';
+  }
+  const sendAccount = msg => new Promise(res => { if (!net.conn || !net.conn.open) { toast('Not connected to the DM right now', true); return res(null); } net.accountWait = res; try { net.conn.send(Object.assign({ t: 'account' }, msg)); } catch (e) { res(null); }
+    setTimeout(() => { if (net.accountWait === res) { net.accountWait = null; res({ ok: false, msg: 'The DM didn\'t answer. Try again.' }); } }, 15000); });
+  // the "who are you?" screen
+  function showPicker(d) {
+    net.picking = d; accountBtn(); setNet('on', 'Connected · choose your user'); hint('Choose your user to join ' + (d.game || 'the game') + '.\n(Click 👤 Choose your user at the top if the window closed.)');
+    const m = modal('Who are you?', true); const code = joinCode;
+    const status = el('div', { class: 'dim', style: 'min-height:1.2em' });
+    if (d.note) m.append(el('div', { class: 'nw-warn', style: 'margin-bottom:8px', text: d.note }));
+    m.append(el('p', { class: 'dim', text: 'Pick your user in ' + (d.game || 'this game') + '. You get the characters the DM gave them.' }));
+    const grid = el('div', { class: 'userpick' }); m.append(grid);
+    const pw = el('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
+    let chosen = null;
+    const go = async () => {
+      if (!chosen) return; if (chosen.pass && !pw.value) { pw.focus(); return toast('Type the password for ' + chosen.user, true); }
+      status.textContent = 'Joining…'; try { const key = chosen.pass ? await deriveKey(chosen.user, pw.value, code) : '';
+        const r = await sendAccount({ op: 'login', user: chosen.user, key, name: me.name, color: me.color });
+        if (r && r.ok) { saveLogin(code, { user: r.user, key }); net.picking = null; closeModal(); toast('Playing as ' + r.user); } else if (r) { status.textContent = '✗ ' + r.msg; pw.select(); } } catch (e) { status.textContent = '✗ ' + e.message; } };
+    pw.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    const passRow = el('div', { class: 'row hidden', style: 'margin-top:10px' }, pw, el('button', { class: 'primary', text: 'Join', onclick: go }));
+    for (const u of d.users) grid.append(el('button', { class: 'usercard', style: '--uc:' + u.color, onclick: e => { chosen = u; grid.querySelectorAll('.usercard').forEach(b => b.classList.toggle('on', b === e.currentTarget)); if (u.pass) { passRow.classList.remove('hidden'); pw.value = ''; pw.focus(); } else { passRow.classList.add('hidden'); go(); } } },
+      el('div', { class: 'avatar', style: u.pic ? 'background-image:url("' + u.pic.replace(/"/g, '%22') + '")' : 'background:' + u.color }, u.pic ? '' : (u.user[0] || '?').toUpperCase()),
+      el('b', { text: u.user }), el('small', { class: 'dim', text: u.chars.length ? u.chars.join(', ') : 'no character yet' }),
+      el('small', { text: (u.pass ? '🔒' : '') + (u.online ? ' · playing now' : '') })));
+    if (!d.users.length) grid.append(el('p', { class: 'dim', text: 'The DM hasn\'t set up any users yet.' }));
+    m.append(passRow, status, el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'grow' }),
+      d.guests ? el('button', { class: 'ghost', text: 'Join as a guest instead', onclick: async () => { const r = await sendAccount({ op: 'guest' }); if (r && r.ok) { saveLogin(code, null); net.picking = null; closeModal(); } else if (r) status.textContent = '✗ ' + r.msg; } }) : null,
+      el('button', { class: 'ghost', text: 'Leave', onclick: () => { closeModal(); leave(); } })));
+  }
+  function openAccount() {
+    if (net.picking) return showPicker(net.picking);
+    const m = modal('👤 ' + (net.account ? 'Playing as ' + net.account : 'Playing as a guest'));
+    const code = joinCode, status = el('div', { class: 'dim', style: 'min-height:1.2em' });
+    const switchUser = () => { saveLogin(code, null); closeModal(); sendAccount({ op: 'list' }); };
+    if (net.account) {
+      const pw = (ph, a) => el('input', { type: 'password', placeholder: ph, autocomplete: a || 'current-password' });
+      const cur = pw('Current password (empty if none)'), n1 = pw('New password (empty = no password)', 'new-password'), n2 = pw('New password again', 'new-password');
+      m.append(el('p', null, 'You\'re playing as ', el('b', { text: net.account }), '. Pick this user (and its password) when you join from another computer.'),
+        el('details', { class: 'ms-adv' }, el('summary', { text: 'Change my password' }), cur, n1, n2, el('button', { class: 'primary', text: 'Change password', onclick: async () => {
+          if (n1.value !== n2.value) return toast('The new passwords don\'t match', true);
+          status.textContent = 'Working…'; try { const r = await sendAccount({ op: 'password', key: await deriveKey(net.account, cur.value, code), newKey: await deriveKey(net.account, n1.value, code) });
+            if (r && r.ok) { saveLogin(code, { user: net.account, key: await deriveKey(net.account, n1.value, code) }); toast('Password changed'); closeModal(); } else if (r) status.textContent = '✗ ' + r.msg; } catch (e) { status.textContent = '✗ ' + e.message; } } })), status);
+    } else m.append(el('p', { class: 'dim', text: 'Guests keep their characters on this computer\'s place in the game only. Pick a user to play one of the DM\'s characters.' }));
+    m.append(el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'pink', text: '⇄ Switch user', onclick: switchUser })));
+  }
+  // ---- the DM's side: the users window ----
+  function openUsers() {
+    if (!isGM()) return;
+    const m = modal('👥 Users', true);
+    const draw = () => {
+      m.querySelectorAll('.users-body').forEach(x => x.remove()); const body = el('div', { class: 'users-body col', style: 'gap:8px' }); m.append(body);
+      body.append(el('p', { class: 'dim', text: 'Like Foundry: make a user for each player and give them their characters. When someone joins, they pick their user (and type its password, if it has one) and get those characters, from any computer.' }));
+      const accs = Object.values(S.accounts || {}).sort((a, b) => a.user.localeCompare(b.user));
+      const pcs = Object.values(S.sheets).filter(s => s.kind === 'pc' || s.ownerId).sort((a, b) => a.name.localeCompare(b.name));
+      for (const a of accs) {
+        const p = S.players[a.pid] || { color: '#888' }; const mine = pcs.filter(s => s.ownerId === a.pid);
+        const add = el('select', { class: 'small' }, el('option', { value: '', text: '+ Give a character…' }), ...pcs.filter(s => s.ownerId !== a.pid).map(s => el('option', { value: s.id, text: s.name + (s.ownerId && S.players[s.ownerId] ? ' (now ' + S.players[s.ownerId].name + ')' : '') })));
+        add.onchange = () => { const s = S.sheets[add.value]; if (!s) return; request({ type: 'sheet.upsert', sheet: Object.assign(N.clone(s), { ownerId: a.pid }) }); setTimeout(draw, 80); };
+        body.append(el('div', { class: 'usercard-dm', style: '--uc:' + p.color },
+          el('div', { class: 'row' }, el('span', { class: 'dot ' + (net.online.has(a.pid) ? 'on' : 'off'), title: net.online.has(a.pid) ? 'Playing now' : 'Not connected' }), el('b', { class: 'grow', text: a.user }),
+            el('span', { class: 'dim', style: 'font-size:.8rem', text: a.hash ? '🔒 password' : 'no password' }),
+            el('button', { class: 'small ghost', text: a.hash ? 'Change password' : 'Set password', onclick: async () => { const pw = prompt('Password for ' + a.user + ' (leave empty for no password)'); if (pw === null) return; await setAccountKey(a, await deriveKey(a.user, pw, S.id)); saveNow(); toast(pw ? 'Password set for ' + a.user : a.user + ' has no password now'); draw(); } }),
+            el('button', { class: 'small ghost danger', text: 'Remove', onclick: () => askConfirm('Remove the user "' + a.user + '"?', 'Their characters stay in the game (give them to someone else here).', 'Remove', () => { delete S.accounts[accKey(a.user)]; saveNow(); openUsers(); }) })),
+          el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, ...mine.map(s => el('span', { class: 'chip' }, s.name, el('button', { class: 'small ghost', text: '✕', title: 'Take this character back', onclick: () => { request({ type: 'sheet.upsert', sheet: Object.assign(N.clone(s), { ownerId: null }) }); setTimeout(draw, 80); } }))), mine.length ? null : el('span', { class: 'dim', text: 'No characters yet' }), add)));
+      }
+      // new user (optionally from someone who already played as a guest, keeping their characters)
+      const guests = Object.values(S.players).filter(p => p.id !== S.gmId && !accountOfPid(p.id));
+      const from = el('select', null, el('option', { value: '', text: 'A new player' }), ...guests.map(p => el('option', { value: p.id, text: p.name + ' (joined before, ' + Object.values(S.sheets).filter(s => s.ownerId === p.id).length + ' characters)' })));
+      const nm = el('input', { placeholder: 'User name, e.g. Sam', style: 'width:160px' }), pw = el('input', { placeholder: 'Password (optional)', style: 'width:150px' });
+      from.onchange = () => { const p = S.players[from.value]; if (p && !nm.value) nm.value = p.name; };
+      body.append(el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Add a user' }), el('div', { class: 'row', style: 'flex-wrap:wrap' }, nm, pw, el('span', { class: 'dim', text: 'for' }), from,
+        el('button', { class: 'primary', text: '+ Add user', onclick: async () => {
+          const name = nm.value.trim(); if (!ACC_NAME.test(name)) return toast('Pick a name of 2 to 30 letters, numbers or spaces', true); if (S.accounts[accKey(name)]) return toast('There\'s already a user called that', true);
+          const pid = from.value || 'u' + N.uid(12); const acc = { user: name, pid, created: Date.now() }; await setAccountKey(acc, await deriveKey(name, pw.value, S.id)); S.accounts[accKey(name)] = acc;
+          if (!S.players[pid]) hostCommit(N.handleRequest(S, { type: 'player.upsert', name, color: ['#e6b422', '#2f80ed', '#3fbf5f', '#d63031', '#9b4dff', '#05d9e8', '#ff8c42'][Object.keys(S.accounts).length % 7] }, { id: pid }));
+          saveNow(); toast('User ' + name + ' added'); draw(); } }))));
+      body.append(el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: S.allowGuests !== false, onchange: e => { S.allowGuests = e.target.checked; saveNow(); } }), 'Let people join as a guest too (without picking a user)'));
+    };
+    draw();
+  }
   // ================= JOINING (players) =================
   let joinFails = 0, beat = null;
   async function joinGame(code) {
@@ -303,7 +450,7 @@
     // some networks need a relay and take a while to connect, so wait up to 30 s before trying again
     const slow = setTimeout(() => { if (!conn.open && net.conn === conn) setNet('warn', 'Still connecting… (some networks take up to 30 seconds)'); }, 8000);
     const t = setTimeout(() => { if (!conn.open && net.conn === conn) { setNet('off', "Can't reach the DM. Check the code, and that the DM's game is open. Retrying…"); if (!S) hint("Can't reach the DM's game yet.\nCheck the game code (" + joinCode + ") is right, and that the DM has the game open.\nThis keeps trying by itself."); scheduleRejoin(); } }, 30000);
-    conn.on('open', () => { clearTimeout(t); clearTimeout(slow); link.lastHeard = Date.now(); conn.send({ t: 'hello', id: me.id, name: me.name, color: me.color, web: !DESKTOP }); startBeat(conn); routeOf(conn).then(k => { link.kind = k; }); });
+    conn.on('open', () => { clearTimeout(t); clearTimeout(slow); link.lastHeard = Date.now(); conn.send({ t: 'hello', id: guestIdFor(joinCode), name: me.name, color: me.color, web: !DESKTOP, auth: logins()[joinCode] || null }); startBeat(conn); routeOf(conn).then(k => { link.kind = k; }); });
     conn.on('data', d => { if (net.conn !== conn) return; link.lastHeard = Date.now(); if (link.slow) { link.slow = false; if (S) setNet('on', 'Connected' + linkText()); } clientRecv(d); });
     const lost = () => { if (net.conn !== conn || net.closing) return; clearInterval(beat); setNet('warn', 'Lost the DM, reconnecting…'); scheduleRejoin(false, joinFails === 0); };
     conn.on('close', lost); conn.on('error', lost);
@@ -328,6 +475,8 @@
     if (!d || typeof d !== 'object') return;
     if (d.t === 'pong') { if (net.conn && net.conn._pong) net.conn._pong(d); if (d.hostNow) clockSkew = clockSkew * 0.8 + (d.hostNow - Date.now() + (link.rtt || 0) / 2) * 0.2; return; }
     if (d.t === 'ack') { net.pending = net.pending.filter(p => p.r !== d.r); return; }
+    if (d.t === 'account.res') { const w = net.accountWait; net.accountWait = null; if (w) w(d); return; }
+    if (d.t === 'pick') { if (d.note) saveLogin(joinCode, null); showPicker(d); return; }
     if (typeof d.s === 'number' && (d.t === 'ops' || d.t === 'fx')) { // numbered updates: if one went missing, ask for everything again
       if (net.seq < 0) return; // waiting for a fresh copy
       if (d.s !== net.seq + 1) { resync('gap'); return; }
@@ -336,6 +485,9 @@
     if (d.t === 'welcome' || d.t === 'state') {
       const first = !S || d.t === 'welcome' && !net.everConnected;
       S = N.upgrade(d.state); me.id = d.you; net.seq = d.s || 0; joinFails = 0; net.everConnected = true;
+      if (d.t === 'welcome') { net.account = d.account || null; net.users = d.users || 0; net.picking = null;
+        if (!d.account) rememberGuestId(joinCode, d.you !== LS.get('tf-id', null) ? d.you : null); // a guest given a different place keeps it in this game
+        accountBtn(); }
       setNet('on', 'Connected' + linkText()); clockSkew = (d.hostNow || Date.now()) - Date.now();
       if (d.t === 'welcome') {
         setTimeout(autoKeepAll, 1500);
@@ -378,7 +530,7 @@
     try { net.conn && net.conn.close(); } catch (e) { }
     for (const c of net.conns.values()) try { c.close(); } catch (e) { }
     try { net.peer && net.peer.destroy(); } catch (e) { }
-    clearInterval(beat); clearInterval(hostSweep); net.pending = []; net.seq = -1; net.everConnected = false;
+    clearInterval(beat); clearInterval(hostSweep); net.pending = []; net.seq = -1; net.everConnected = false; net.account = null; net.users = 0; net.picking = null;
     net.peer = null; net.conn = null; net.conns.clear(); net.online.clear();
     setTimeout(() => { net.closing = false; }, 50);
     S = null; role = null; joinCode = null; closeModal(); stopAllAudio(); applyTheme();
@@ -440,6 +592,8 @@
     hostGame(g);
   };
   $('#joinBtn').onclick = () => { if (!needName()) joinGame(parseJoin($('#joinCode').value)); };
+  $('#accountBtn').onclick = () => openAccount();
+  $('#usersBtn').onclick = () => openUsers();
   $('#joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#joinBtn').click(); });
   $('#importGameBtn').onclick = () => $('#importGameFile').click();
   $('#importGameFile').onchange = async e => {
@@ -464,7 +618,7 @@
   function doRender(full) {
     if (!S) { $('#campTitle').textContent = 'Connecting to game ' + (joinCode || ''); draw(); return; }
     $('#campTitle').textContent = S.name;
-    $('#inviteBtn').classList.toggle('hidden', !isGM());
+    $('#inviteBtn').classList.toggle('hidden', !isGM()); $('#usersBtn').classList.toggle('hidden', !isGM()); accountBtn();
     const wb = $('#webBtn'); wb.classList.toggle('hidden', role !== 'host'); wb.textContent = '🌐 Web: ' + (S.allowWeb ? 'ON' : 'off'); wb.classList.toggle('primary', !!S.allowWeb);
     $('#backupBtn').classList.toggle('hidden', !isGM());
     $('#announceBtn').classList.toggle('hidden', !canAnnounce());
