@@ -33,6 +33,7 @@
   const DESKTOP = !!window.tfDesktop; // running inside the installed desktop app
   const ONLINE = !DESKTOP && /^https?:$/.test(location.protocol);
   const APP_URL = ONLINE ? location.origin + location.pathname : '';
+  const R20_EXPORT = /*R20EXPORT*/''; // the Roll20 exporter script (from roll20-export.js)
   const WEB_URL = 'https://noahhuston87-rgb.github.io/table-forge/'; // the online copy anyone can open in a browser
   const PEER_PREFIX = 'tforge-v1-';
 
@@ -1794,13 +1795,22 @@
     const m = modal('⇩ Import a character');
     const inp = el('input', { type: 'file', accept: '.json,application/json,.txt', multiple: true, class: 'hidden' });
     const ta = el('textarea', { rows: 5, placeholder: '…or paste the file\'s text here', style: 'width:100%;font-family:monospace;font-size:12px' });
-    const go = async objs => { const out = []; for (const o of objs) { try { out.push(...N.importSheets(o)); } catch (e) { toast(e.message, true); } } if (out.length) handleIncomingCharacter(out); };
+    const go = async objs => { const out = []; for (const o of objs) { try { const l = N.importSheets(o); out.push(...l); if (l.skipped && l.skipped.length) toast('Skipped (no stats found): ' + l.skipped.join(', ') + '. Open their sheet in Roll20 once, then export again.', true); } catch (e) { toast(e.message, true); } } if (out.length) handleIncomingCharacter(out); };
     inp.onchange = async () => { const objs = []; for (const f of inp.files) { try { objs.push(JSON.parse(await f.text())); } catch (e) { toast('"' + f.name + '" couldn\'t be read: it isn\'t a character file', true); } } go(objs); };
     m.append(el('p', { text: 'Bring in characters from:' }),
       el('ul', { class: 'dim', style: 'margin:0 0 8px 18px;line-height:1.6' },
         el('li', { text: 'Table Forge (a character you exported, or a library file)' }),
-        el('li', null, el('b', { text: 'Roll20' }), ' — the "D&D 5E by Roll20" sheet. Roll20 has no export button of its own, so use the free ', el('b', { text: 'VTT Enhancement Suite' }), ' browser extension: open the character in Roll20 and click its ', el('b', { text: 'Export' }), ' button at the top of the sheet. That saves a .json file to pick here. Character export files from Roll20 API scripts work too.'),
+        el('li', null, el('b', { text: 'Roll20' }), ' — characters on the "D&D 5E by Roll20" sheet, using Table Forge\'s own Roll20 exporter (see below)'),
         el('li', { text: 'D&D 5e API monster files (dnd5eapi.co)' })),
+      el('details', { class: 'ms-adv r20help', open: true }, el('summary', { text: '⚒ Getting characters out of Roll20' }),
+        el('ol', { style: 'margin:6px 0 6px 18px;line-height:1.55;font-size:.9rem' },
+          el('li', null, 'Add the exporter to your browser\'s bookmarks bar: ', DESKTOP ? el('button', { class: 'small primary', text: '🌐 Open the exporter page in my browser', onclick: () => window.tfDesktop.openExternal(WEB_URL + 'roll20-export.html') })
+            : el('a', { class: 'r20bm', href: 'javascript:' + encodeURIComponent(R20_EXPORT), title: 'Drag me to your bookmarks bar', onclick: e => { e.preventDefault(); toast('Drag this button onto your bookmarks bar (Ctrl+Shift+B shows it), then click it on your Roll20 game page'); }, text: '⚒ Roll20 → Table Forge' }),
+            ' ', el('button', { class: 'small ghost', text: 'Copy bookmark link', title: 'For making the bookmark by hand: paste this as the bookmark\'s address', onclick: () => { copyText('javascript:' + encodeURIComponent(R20_EXPORT)); setTimeout(() => toast('Make a new bookmark and paste this as its address (URL)'), 600); } })),
+          el('li', { text: 'Open your Roll20 game (the page with the map) and click the bookmark.' }),
+          el('li', { text: 'Tick your characters and press Save file (or Copy, then paste below).' }),
+          el('li', { text: 'Pick that file here.' })),
+        el('div', { class: 'dim', style: 'font-size:.8rem' }, 'Bookmark does nothing? On the Roll20 page press F12 → Console, ', el('button', { class: 'small ghost', text: 'copy the script', onclick: () => { copyText(R20_EXPORT); setTimeout(() => toast('Paste it into the Roll20 console and press Enter'), 600); } }), ', paste it there and press Enter (Brave/Chrome may ask you to type "allow pasting" first).')),
       el('button', { class: 'primary', style: 'width:100%', text: '📂 Pick a file…', onclick: () => inp.click() }), inp, ta,
       el('div', { class: 'row', style: 'margin-top:6px' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
         el('button', { class: 'pink', text: 'Import pasted text', onclick: () => { const t = ta.value.trim(); if (!t) return toast('Paste the file\'s text first', true); let o; try { o = JSON.parse(t); } catch (e) { return toast('That text isn\'t a character file (it should start with { )', true); } go([o]); } })));

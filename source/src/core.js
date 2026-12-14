@@ -1220,7 +1220,13 @@
     return sanitizeSheet(s);
   }
   function importSheets(obj) {
-    const r20 = roll20Chars(obj); if (r20.length) return r20.slice(0, 50).map(fromRoll20);
+    const r20 = roll20Chars(obj);
+    if (r20.length) { // one character with no stats shouldn't stop the rest
+      const out = [], skipped = []; let lastErr = null;
+      for (const c of r20.slice(0, 50)) { try { out.push(fromRoll20(c)); } catch (e) { skipped.push(String(c.name || '?')); lastErr = e; } }
+      if (!out.length) throw lastErr || new Error('No characters in that file');
+      out.skipped = skipped; return out;
+    }
     return [importSheet(obj)];
   }
   function importSheet(obj) {

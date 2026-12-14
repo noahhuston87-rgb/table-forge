@@ -809,3 +809,5 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .usercard:hover,.usercard.on{border-color:var(--uc);box-shadow:0 0 0 1px var(--uc) inset}
 .usercard-dm{border:1px solid var(--line);border-left:4px solid var(--uc);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .usercard-dm .chip{display:inline-flex;align-items:center;gap:2px}
+.r20bm{display:inline-block;padding:5px 12px;border:2px dashed var(--p);background:var(--s);color:var(--bg,#000);font-weight:700;text-decoration:none;cursor:grab;border-radius:6px}
+.r20help ol li{margin:3px 0}
