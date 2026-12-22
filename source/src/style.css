@@ -811,3 +811,15 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .usercard-dm .chip{display:inline-flex;align-items:center;gap:2px}
 .r20bm{display:inline-block;padding:5px 12px;border:2px dashed var(--p);background:var(--s);color:var(--bg,#000);font-weight:700;text-decoration:none;cursor:grab;border-radius:6px}
 .r20help ol li{margin:3px 0}
+.enc{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
+@media (max-width:760px){.enc{grid-template-columns:1fr}}
+.enc-rating{font-size:1.6rem;font-weight:800;letter-spacing:.03em}
+.enc-bar{position:relative;height:12px;background:#8883;border-radius:6px;margin:6px 0}
+.enc-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;transition:width .2s}
+.enc-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--t);opacity:.7}
+.fx-chip{display:inline-block;font-size:.72rem;padding:1px 6px;border-radius:10px;border:1px solid #ffd166;color:inherit;background:#ffd16622;margin:1px 2px 0 0;text-transform:none;letter-spacing:0}
+.fx-chip.conc{border-color:#c39bff;background:#c39bff22}
+.init-fx{display:flex;flex-wrap:wrap;margin-top:2px}
+#chatTo{max-width:110px;font-size:.8rem}#chatTo.whisper{border-color:#c39bff;color:#c39bff}
+.msg.whisper{border-left:3px dashed #c39bff;background:#c39bff14}
+.toast-act,.toast .act,#toast .act{display:flex;gap:6px;align-items:center}

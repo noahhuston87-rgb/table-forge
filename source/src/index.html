@@ -86,7 +86,7 @@
     <button id="announceBtn" class="small pink hidden" title="Send pictures and text to everyone's screen">📣 Announce</button>
     <div id="people"></div>
     <button id="audioBtn" class="small" title="Music and sound volume">🔊</button>
-    <button id="backupBtn" class="small ghost hidden" title="Download a backup of this game">Backup</button>
+    <button id="backupBtn" class="small ghost hidden" title="Backups: download one, or turn on automatic backups to a folder">Backup</button>
     <button id="settingsBtn" class="small" title="Settings: themes, colours, text size">⚙</button>
   </div>
   <div id="tools">
@@ -94,6 +94,8 @@
     <button data-tool="ruler" title="Measure distance">📏</button>
     <button data-tool="ping" title="Ping a spot (or Alt+click)">◎</button>
     <button data-tool="target" title="Target: click a token to aim at it">🎯</button>
+    <button data-tool="aoe" title="Spell areas: sphere, cone, line, cube">🔥</button>
+    <button data-tool="draw" title="Draw on the map">✏️</button>
     <button data-tool="fog" class="gmtool hidden" title="Paint fog of war (DM)">🌫</button>
     <button data-tool="walls" class="gmtool hidden" title="Walls and doors for vision (DM)">🧱</button>
     <div style="height:8px"></div>
@@ -128,7 +130,7 @@
           <button data-roll="1d20" class="d20">d20</button><button data-roll="2d20kh1" title="Advantage">ADV</button><button data-roll="2d20kl1" title="Disadvantage">DIS</button><button data-roll="1d4">d4</button><button data-roll="1d6">d6</button><button data-roll="1d8">d8</button><button data-roll="1d10">d10</button><button data-roll="1d12">d12</button><button data-roll="1d100">d%</button><button data-roll="4d6dl1" title="Roll an ability score: 4d6, drop the lowest">4d6↓</button>
           <label class="row" style="margin-left:auto;font-size:13px"><input type="checkbox" id="privRoll"> secret</label>
         </div>
-        <div class="row"><input id="chatInput" class="grow" placeholder="Say something, or /r 1d20+5 Perception"><button id="sendBtn" class="primary">Send</button></div>
+        <div class="row"><select id="chatTo" title="Who sees this message"><option value="">Everyone</option></select><input id="chatInput" class="grow" placeholder="Say something, /r 1d20+5, or /w Name to whisper"><button id="sendBtn" class="primary">Send</button></div>
       </div>
     </div>
     <div class="pane hidden" id="pane-sheets"><div class="pane-scroll" id="sheetsPane"></div></div>

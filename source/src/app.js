@@ -62,6 +62,8 @@
   let openEntryId = null;
   let S = null;            // the campaign (host: full truth; player: their view)
   window.__tfState = () => S; // read-only peek for the automated tests
+  window.__tfScreen = (x, y) => { const v = view(), r = cv.getBoundingClientRect(); return { x: r.left + x * v.z + v.x, y: r.top + y * v.z + v.y }; }; // map spot → screen spot (tests)
+  window.__tfRequest = r => request(r); // same as using the app; the DM's app still checks everything
   let role = null;         // 'host' | 'client'
   let joinCode = null;
   const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false, seq: -1, pending: [], rid: 0, done: new Map() };
@@ -140,7 +142,7 @@
     S.lastPlayed = Date.now(); saveNow();
     history.replaceState(null, '', '#host=' + S.id);
     showTable();
-    startHostPeer();
+    startHostPeer(); startBackups();
   }
   let hostSweep = null, hostFails = 0;
   async function startHostPeer() {
@@ -526,6 +528,7 @@
 
   function leave() {
     try { closeNoteWins(); } catch (e) { }
+    if (role === 'host') { try { saveNow(); backupNow('leave'); } catch (e) { } }
     if (role === 'host') saveNow();
     net.closing = true; clearTimeout(net.retry);
     try { net.conn && net.conn.close(); } catch (e) { }
@@ -635,6 +638,7 @@
   }
   function onOps(ops) {
     let mapChanged = false;
+    if (ops.some(o => /^(tmpl|draw)\./.test(o.type) || (o.type === 'token.update' && o.patch && (o.patch.effects || o.patch.aura !== undefined)))) { if (tool === 'aoe' || tool === 'draw') setTimeout(extraToolPanel, 0); requestAnimationFrame(draw); }
     for (const op of ops) {
       if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete' || op.type === 'player.map') mapChanged = true;
       if (op.type === 'map.add' && isGM() && wantNewMapView && op.map.name === wantNewMapView) { gmView = op.map.id; wantNewMapView = null; }
@@ -653,6 +657,7 @@
     renderAll(ops.some(o => o.type === 'meta' && o.settings)); // who may announce changed: redraw the chat's forward buttons
   }
   function renderPeople() {
+    try { fillChatTo(); } catch (e) { }
     const box = $('#people'); box.textContent = ''; if (!S) return;
     const ids = Object.keys(S.players).sort((a, b) => (b === S.gmId) - (a === S.gmId));
     for (const id of ids) {
@@ -663,7 +668,7 @@
     }
   }
   $('#leaveBtn').onclick = () => { if (role === 'host' && net.conns.size) askConfirm('Leave the game?', 'Your players will be disconnected until you open the game again. Your game is saved.', 'Leave', leave); else leave(); };
-  $('#backupBtn').onclick = () => { saveNow(); downloadJSON(S, 'table-forge-' + S.name.replace(/[^\w-]+/g, '_') + '.json'); };
+  $('#backupBtn').onclick = () => openBackups();
   function setAllowWeb(on) {
     hostCommit(N.handleRequest(S, { type: 'web.allow', on }, { id: me.id, isGM: true }));
     if (!on) for (const c of net.conns.values()) if (c.web) { try { c.send({ t: 'err', fatal: true, msg: 'The DM switched off web browser joining. Use the Table Forge app to rejoin.' }); } catch (er) { } setTimeout(() => { try { c.close(); } catch (er) { } }, 400); }
@@ -736,8 +741,8 @@
   function msgEl(m) {
     if (m.combat) return combatMsgEl(m);
     if (m.announce) return announceMsgEl(m);
-    const d = el('div', { class: 'msg' + (m.private ? ' priv' : ''), style: '--c:' + playerColor(m.from) },
-      el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: m.name || playerName(m.from) }));
+    const d = el('div', { class: 'msg' + (m.private ? ' priv' : '') + (m.whisper ? ' whisper' : ''), style: '--c:' + playerColor(m.from) },
+      el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: (m.name || playerName(m.from)) + (m.whisper ? ' 🤫 to ' + m.whisper.join(', ') : '') }));
     if (m.roll) {
       const r = m.roll; const badges = [];
       if (m.private) badges.push(el('span', { class: 'badge b-priv', text: 'SECRET' }));
@@ -758,8 +763,12 @@
   function sendChat() {
     const inp = $('#chatInput'); let t = inp.value.trim(); if (!t) return;
     if ($('#privRoll').checked) t = t.replace(/^\/(r|roll)\s/i, '/gr ');
-    request({ type: 'chat', text: t }); inp.value = '';
+    const to = $('#chatTo').value; request(to && !/^\//.test(t) ? { type: 'chat', text: t, to: [to] } : { type: 'chat', text: t }); inp.value = '';
   }
+  function fillChatTo() { const sel = $('#chatTo'); if (!sel || !S) return; const cur = sel.value; sel.textContent = ''; sel.append(el('option', { value: '', text: 'Everyone' }));
+    for (const p of Object.values(S.players)) if (p.id !== me.id) sel.append(el('option', { value: p.id, text: (p.id === S.gmId ? '🤫 DM' : '🤫 ' + p.name) }));
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''; sel.classList.toggle('whisper', !!sel.value); }
+  $('#chatTo').addEventListener('change', () => $('#chatTo').classList.toggle('whisper', !!$('#chatTo').value));
   $('#sendBtn').onclick = sendChat;
   $('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   $$('#quickdice button[data-roll]').forEach(b => b.onclick = () => request({ type: 'roll', formula: b.dataset.roll, private: $('#privRoll').checked }));
@@ -816,9 +825,11 @@
       ctx.stroke(); ctx.restore();
     }
     ctx.strokeStyle = TH.p; ctx.globalAlpha = 0.5; ctx.lineWidth = 2 / v.z; ctx.strokeRect(0, 0, m.w, m.h); ctx.globalAlpha = 1;
-    N.upgrade(S); drawFog(m, v); if (isGM() && tool === 'walls' && m.fog.mode !== 'vision') drawWalls(m, v); drawFogDraft(m, v);
+    N.upgrade(S); drawDrawings(m, v); drawFog(m, v); if (isGM() && tool === 'walls' && m.fog.mode !== 'vision') drawWalls(m, v); drawFogDraft(m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'under');
+    drawAuras(m, v);
     for (const t of visibleTokens(m)) drawToken(t, m, v);
+    drawTemplates(m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'over');
     drawTargeting(m, v);
     if (ruler) {
@@ -903,6 +914,7 @@
         ctx.fillStyle = '#000d'; ctx.beginPath(); ctx.arc(bx, by, bs / 2, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = k === 'dead' ? '#ff4d4d' : TH.s; ctx.lineWidth = 1.5 / v.z; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillText(c[2], bx, by + bs * 0.04); });
       if (t.conds.includes('dead')) { ctx.strokeStyle = '#ff4d4dcc'; ctx.lineWidth = Math.max(3 / v.z, p * 0.06); ctx.beginPath(); ctx.moveTo(cx - r * 0.6, cy - r * 0.6); ctx.lineTo(cx + r * 0.6, cy + r * 0.6); ctx.moveTo(cx + r * 0.6, cy - r * 0.6); ctx.lineTo(cx - r * 0.6, cy + r * 0.6); ctx.stroke(); }
     }
+    drawTokenExtras(t, cx, cy, r, p, v, y);
     if (selected === t.id) { ctx.strokeStyle = TH.t; ctx.lineWidth = 2 / v.z; ctx.beginPath(); ctx.arc(cx, cy, r + 5 / v.z, 0, Math.PI * 2); ctx.stroke(); }
     const hpShow = sh && sh.hp && sh.hp.max > 0 && (sh.ownerId || isGM() || settings.look.showNpcHp) && sh.hp.cur < N.hpMax(sh, ED());
     if (hpShow) {
@@ -942,7 +954,7 @@
     closeCtx(); if (!S) return; const m = activeMap(); if (!m) return;
     try { cv.setPointerCapture(e.pointerId); } catch (er) { }
     const w = toWorld(e.offsetX, e.offsetY);
-    if (fogPointer('down', e, w)) return;
+    if (fogPointer('down', e, w) || extraPointer('down', e, w)) return;
     if (e.pointerType === 'touch' && tool === 'move') {
       const lt = hitToken(w.x, w.y);
       if (lt) { const cx = e.clientX, cy = e.clientY, sx = e.offsetX, sy = e.offsetY; longPress = { sx, sy, timer: setTimeout(() => { longPress = null; drag = null; draw(); if (navigator.vibrate) navigator.vibrate(15); openCtx(lt, cx, cy); }, 550) }; }
@@ -975,7 +987,7 @@
     }
     if (pan) { const v = view(); const dx = e.offsetX - pan.sx, dy = e.offsetY - pan.sy; if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true; v.x += dx; v.y += dy; pan.sx = e.offsetX; pan.sy = e.offsetY; draw(); return; }
     const w = toWorld(e.offsetX, e.offsetY);
-    if (fogPointer('move', e, w)) return;
+    if (fogPointer('move', e, w) || extraPointer('move', e, w)) return;
     if (drag) { drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; draw(); return; }
     if (ruler && ruler.active) { ruler.x2 = w.x; ruler.y2 = w.y; draw(); }
     const t = hitToken(w.x, w.y); cv.style.cursor = tool === 'ruler' || tool === 'target' ? 'crosshair' : tool === 'ping' ? 'cell' : t && canMoveToken(t) ? 'grab' : 'default';
@@ -990,7 +1002,7 @@
   cv.addEventListener('pointerup', e => {
     cancelLongPress(); if (touchEnd(e)) return;
     const m = activeMap();
-    if (!pan && fogPointer('up', e, toWorld(e.offsetX, e.offsetY))) return;
+    if (!pan && (fogPointer('up', e, toWorld(e.offsetX, e.offsetY)) || extraPointer('up', e, toWorld(e.offsetX, e.offsetY)))) return;
     if (pan) { const wasRight = pan.button === 2 && !pan.moved; pan = null; if (wasRight && ctxDown) { const t = hitToken(ctxDown.w.x, ctxDown.w.y); if (t) openCtx(t, ctxDown.x, ctxDown.y); } ctxDown = null; return; }
     if (drag && m) {
       const t = m.tokens[drag.id]; let x = drag.x, y = drag.y;
@@ -1013,7 +1025,7 @@
   cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); if (fogPointer('dbl', e, w)) return; const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
   function zoomBy(k) { const v = view(); const cx = W / 2, cy = H / 2; const nz = Math.max(0.05, Math.min(8, v.z * k)); v.x = cx - (cx - v.x) * (nz / v.z); v.y = cy - (cy - v.y) * (nz / v.z); v.z = nz; draw(); }
   $('#zoomIn').onclick = () => zoomBy(1.25); $('#zoomOut').onclick = () => zoomBy(0.8); $('#centerBtn').onclick = () => fitView(true);
-  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
+  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; drawDraft = null; aoeDraft = null; aoeSel = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('#overlay2')) { closeLayer(); return; }
     if (e.key === 'Escape' && openSheet && sheetEditing && $('#overlay')) { mustFinishSheet(); return; }
@@ -1040,6 +1052,10 @@
     if (canMoveToken(t)) {
       items.push(['Rename…', () => askText('Token name', t.name, n => upd({ name: n }))]);
       items.push(['Size… (now ' + t.size + ')', () => openTokenSize(t)]);
+      items.push(['✨ Add effect… (Bless, Hunter\'s Mark…)', () => openEffectDialog(m, [t.id])]);
+      for (const ef of (t.effects || [])) items.push(['✕ End ' + ef.name + (ef.rounds ? ' (' + ef.left + ' left)' : ''), () => request({ type: 'effect.remove', mapId: m.id, id: t.id, effectId: ef.id })]);
+      items.push([(t.aura ? '🌟 Aura (' + t.aura.r + ' ft)…' : '🌟 Aura…'), () => openAuraDialog(m, t)]);
+      items.push([(t.elev ? '🪽 Height (' + t.elev + ' ft)…' : '🪽 Height / flying…'), () => openHeightDialog(m, t)]);
       if (t.sheetId && S.sheets[t.sheetId]) items.push(['🏃 Speed & movement… (' + ({ walk: 'walking', fly: 'flying', swim: 'swimming', climb: 'climbing', burrow: 'burrowing' })[t.move || 'walk'] + ' ' + N.tokenSpeed(S, t) + ' ft)', () => openSpeed(t.sheetId, { mapId: m.id, id: t.id })]);
       items.push(['Bigger', () => upd({ size: Math.min(10, t.size + (t.size < 1 ? 0.25 : 1)) })]);
       items.push(['Smaller', () => upd({ size: Math.max(0.25, t.size - (t.size <= 1 ? 0.25 : 1)) })]);
@@ -1386,19 +1402,21 @@
     const box = $('#initPane'); box.textContent = '';
     const init = N.upgrade(S).init;
     const set = (list, turn, extra) => request(Object.assign({ type: 'init.set', init: { list, turn: turn === undefined ? init.turn : turn } }, extra || {}));
+    if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'small grow', text: '⚔ Encounter builder', onclick: openEncounterBuilder }), el('button', { class: 'small grow', text: '🎁 Loot & XP', onclick: openRewards })));
     const mine = Object.values(S.sheets).filter(s => s.ownerId === me.id || (isGM() && !s.ownerId));
     if (mine.length) box.append(el('div', { class: 'row', style: 'flex-wrap:wrap' }, ...mine.map(s => el('button', { class: 'small primary', text: '🎲 ' + s.name, title: 'Roll initiative (d20 ' + sign(N.initBonus(s, ED())) + ')', onclick: () => rollInit(s) }))));
     if (!init.list.length) { box.append(el('div', { class: 'dim', text: 'Nobody has rolled initiative yet. Roll from the buttons above or from a character sheet. Once someone is on the list, combat movement rules switch on.' })); }
     else box.append(el('div', { class: 'row' }, el('span', { class: 'section-h grow', style: 'margin:0', text: 'Round ' + init.round }),
       el('span', { class: 'dim', style: 'font-size:.75rem', text: init.rules.limit ? 'Movement: speed per round' + (init.rules.turnOnly ? ', on your turn only' : '') : 'Movement: unlimited' })));
     const m = activeMap();
-    const tokFor = e => m && e.sheetId ? Object.values(m.tokens).find(t => t.sheetId === e.sheetId) : null;
+    const tokFor = e => !m ? null : e.sheetId ? Object.values(m.tokens).find(t => t.sheetId === e.sheetId) : Object.values(m.tokens).find(t => t.name === e.name) || null;
     init.list.forEach((e, i) => {
       const t = tokFor(e); const b = t ? moveBudget(t) : null;
       box.append(el('div', { class: 'init-row' + (i === init.turn ? ' cur' : '') },
         el('span', { class: 'v', text: String(e.value) }),
         (init.list[i - 1] && init.list[i - 1].value === e.value) || (init.list[i + 1] && init.list[i + 1].value === e.value) ? el('span', { class: 'badge b-vis', title: 'Tied: the higher Dexterity score goes first', text: 'DEX ' + (e.dex ?? 10) }) : null,
         el('div', { class: 'grow' }, el('div', { text: e.name }),
+          t && t.effects && t.effects.length ? el('div', { class: 'init-fx' }, ...t.effects.map(ef => el('span', { class: 'fx-chip' + (ef.conc ? ' conc' : ''), title: ef.conc ? 'Concentration' : '', text: (ef.icon || '✨') + ' ' + ef.name + (ef.rounds ? ' · ' + ef.left : '') }))) : null,
           b ? el('div', { class: 'dim', style: 'font-size:.72rem', text: 'moved ' + (b.used || 0) + ' / ' + b.run + ' ft' + (b.left <= 0 ? ' · no movement left' : b.used < 0 ? ' · dashing' : '') }) : null, e.sheetId && S.sheets[e.sheetId] ? el('div', { class: 'dim', style: 'font-size:.72rem', text: 'AC ' + S.sheets[e.sheetId].ac + ' · HP ' + (S.sheets[e.sheetId].ownerId || isGM() ? S.sheets[e.sheetId].hp.cur + '/' + N.hpMax(S.sheets[e.sheetId], ED()) : N.hpStatus(S.sheets[e.sheetId], ED()).label) }) : null),
         i === init.turn ? el('span', { class: 'badge b-crit', text: 'NOW' }) : null,
         isGM() && t && b && b.used ? el('button', { class: 'small ghost', text: '↺', title: 'Give back this round\'s movement', onclick: () => set(init.list, init.turn, { init: { list: init.list, turn: init.turn, resetToken: t.id } }) }) : null,
@@ -1435,7 +1453,7 @@
       el('button', { class: 'pink grow', text: '⇩ Import', title: 'Load a character from Table Forge or Roll20', onclick: importCharacterFile })),
       el('button', { text: '📦 Add from my library', title: 'Characters and NPCs you saved, from any game', onclick: openVaultPicker }));
     if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'grow', text: '+ New NPC', onclick: () => newSheet('npc') }), el('button', { class: 'grow', text: '+ New monster', onclick: () => newSheet('monster') })),
-      el('button', { class: 'pink', text: '🐉 Monster library (core rules + homebrew)', onclick: openNpcLibrary }));
+      el('button', { class: 'pink', text: '🐉 Monster library (core rules + homebrew)', onclick: openNpcLibrary }), el('div', { class: 'row' }, el('button', { class: 'grow', text: '⚔ Encounter builder', onclick: openEncounterBuilder }), el('button', { class: 'grow', text: '🎁 Loot & XP', onclick: openRewards })));
     const list = Object.values(S.sheets).sort((a, b) => ((b.ownerId === me.id) - (a.ownerId === me.id)) || ((a.kind === 'pc') ? -1 : 1) - ((b.kind === 'pc') ? -1 : 1) || a.name.localeCompare(b.name));
     if (!list.length) box.append(el('p', { class: 'dim', text: 'No characters yet. Make one with + New character.' }));
     for (const s of list) {

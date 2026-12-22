@@ -826,6 +826,18 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 .usercard-dm .chip{display:inline-flex;align-items:center;gap:2px}
 .r20bm{display:inline-block;padding:5px 12px;border:2px dashed var(--p);background:var(--s);color:var(--bg,#000);font-weight:700;text-decoration:none;cursor:grab;border-radius:6px}
 .r20help ol li{margin:3px 0}
+.enc{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
+@media (max-width:760px){.enc{grid-template-columns:1fr}}
+.enc-rating{font-size:1.6rem;font-weight:800;letter-spacing:.03em}
+.enc-bar{position:relative;height:12px;background:#8883;border-radius:6px;margin:6px 0}
+.enc-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;transition:width .2s}
+.enc-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--t);opacity:.7}
+.fx-chip{display:inline-block;font-size:.72rem;padding:1px 6px;border-radius:10px;border:1px solid #ffd166;color:inherit;background:#ffd16622;margin:1px 2px 0 0;text-transform:none;letter-spacing:0}
+.fx-chip.conc{border-color:#c39bff;background:#c39bff22}
+.init-fx{display:flex;flex-wrap:wrap;margin-top:2px}
+#chatTo{max-width:110px;font-size:.8rem}#chatTo.whisper{border-color:#c39bff;color:#c39bff}
+.msg.whisper{border-left:3px dashed #c39bff;background:#c39bff14}
+.toast-act,.toast .act,#toast .act{display:flex;gap:6px;align-items:center}
 
 </style>
 </head>
@@ -899,7 +911,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     <button id="announceBtn" class="small pink hidden" title="Send pictures and text to everyone's screen">📣 Announce</button>
     <div id="people"></div>
     <button id="audioBtn" class="small" title="Music and sound volume">🔊</button>
-    <button id="backupBtn" class="small ghost hidden" title="Download a backup of this game">Backup</button>
+    <button id="backupBtn" class="small ghost hidden" title="Backups: download one, or turn on automatic backups to a folder">Backup</button>
     <button id="settingsBtn" class="small" title="Settings: themes, colours, text size">⚙</button>
   </div>
   <div id="tools">
@@ -907,6 +919,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     <button data-tool="ruler" title="Measure distance">📏</button>
     <button data-tool="ping" title="Ping a spot (or Alt+click)">◎</button>
     <button data-tool="target" title="Target: click a token to aim at it">🎯</button>
+    <button data-tool="aoe" title="Spell areas: sphere, cone, line, cube">🔥</button>
+    <button data-tool="draw" title="Draw on the map">✏️</button>
     <button data-tool="fog" class="gmtool hidden" title="Paint fog of war (DM)">🌫</button>
     <button data-tool="walls" class="gmtool hidden" title="Walls and doors for vision (DM)">🧱</button>
     <div style="height:8px"></div>
@@ -941,7 +955,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
           <button data-roll="1d20" class="d20">d20</button><button data-roll="2d20kh1" title="Advantage">ADV</button><button data-roll="2d20kl1" title="Disadvantage">DIS</button><button data-roll="1d4">d4</button><button data-roll="1d6">d6</button><button data-roll="1d8">d8</button><button data-roll="1d10">d10</button><button data-roll="1d12">d12</button><button data-roll="1d100">d%</button><button data-roll="4d6dl1" title="Roll an ability score: 4d6, drop the lowest">4d6↓</button>
           <label class="row" style="margin-left:auto;font-size:13px"><input type="checkbox" id="privRoll"> secret</label>
         </div>
-        <div class="row"><input id="chatInput" class="grow" placeholder="Say something, or /r 1d20+5 Perception"><button id="sendBtn" class="primary">Send</button></div>
+        <div class="row"><select id="chatTo" title="Who sees this message"><option value="">Everyone</option></select><input id="chatInput" class="grow" placeholder="Say something, /r 1d20+5, or /w Name to whisper"><button id="sendBtn" class="primary">Send</button></div>
       </div>
     </div>
     <div class="pane hidden" id="pane-sheets"><div class="pane-scroll" id="sheetsPane"></div></div>
@@ -1208,7 +1222,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     if (!state.journal.entries) state.journal.entries = {};
     if (!state.homebrew) state.homebrew = {};
     if (!state.playerMaps) state.playerMaps = {};
-    for (const id in state.maps) { const m = state.maps[id]; if (!m.fog) m.fog = blankFog(); if (!m.walls) m.walls = []; }
+    for (const id in state.maps) { const m = state.maps[id]; if (!m.fog) m.fog = blankFog(); if (!m.walls) m.walls = []; if (!m.drawings) m.drawings = []; if (!m.tmpls) m.tmpls = {}; }
     if (!state.settings) state.settings = { coreBooks: true };
     if (!state.audio) state.audio = { tracks: {}, music: { playing: false, track: null, startedAt: 0, offset: 0, loop: true, volume: 0.6 } };
     if (!state.audio.tracks) state.audio.tracks = {};
@@ -1242,6 +1256,10 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
       case 'token.add': if (state.maps[op.mapId]) state.maps[op.mapId].tokens[op.token.id] = op.token; break;
       case 'token.update': { const m = state.maps[op.mapId]; if (m && m.tokens[op.id]) Object.assign(m.tokens[op.id], op.patch); break; }
       case 'token.delete': { const m = state.maps[op.mapId]; if (m) delete m.tokens[op.id]; break; }
+      case 'draw.add': { const m = state.maps[op.mapId]; if (m) { if (!m.drawings) m.drawings = []; m.drawings.push(op.d); if (m.drawings.length > 1500) m.drawings.splice(0, m.drawings.length - 1500); } break; }
+      case 'draw.delete': { const m = state.maps[op.mapId]; if (m && m.drawings) m.drawings = m.drawings.filter(d => !op.ids.includes(d.id)); break; }
+      case 'tmpl.set': { const m = state.maps[op.mapId]; if (m) { if (!m.tmpls) m.tmpls = {}; m.tmpls[op.t.id] = op.t; } break; }
+      case 'tmpl.delete': { const m = state.maps[op.mapId]; if (m && m.tmpls) delete m.tmpls[op.id]; break; }
       case 'sheet.upsert': state.sheets[op.sheet.id] = op.sheet; break;
       case 'sheet.delete': delete state.sheets[op.id]; for (const mid in state.maps) for (const tid in state.maps[mid].tokens) if (state.maps[mid].tokens[tid].sheetId === op.id) state.maps[mid].tokens[tid].sheetId = null; break;
       case 'init.set': state.init = op.init; break;
@@ -1260,6 +1278,63 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     return state;
   }
 
+  // ================= MAP EXTRAS: drawings, spell areas, effects, awards, encounters =================
+  const DRAW_KINDS = ['pen', 'line', 'arrow', 'rect', 'circle', 'text'];
+  function cleanDrawing(d, sender, isGM) {
+    const pts = (Array.isArray(d.pts) ? d.pts : []).slice(0, 4000).map(p => [Math.round(clamp(p[0], -100000, 100000) * 10) / 10, Math.round(clamp(p[1], -100000, 100000) * 10) / 10]);
+    if (!pts.length) return null;
+    return { id: str(d.id || uid(), 20), kind: DRAW_KINDS.includes(d.kind) ? d.kind : 'pen', pts, color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ff3344', w: clamp(d.w || 4, 1, 60),
+      fill: !!d.fill, text: str(d.text, 200), size: clamp(d.size || 28, 8, 200), gmOnly: isGM ? !!d.gmOnly : false, ownerId: sender.id };
+  }
+  const TMPL_SHAPES = ['circle', 'cone', 'line', 'cube'];
+  function cleanTemplate(t, sender) {
+    return { id: str(t.id || uid(), 20), shape: TMPL_SHAPES.includes(t.shape) ? t.shape : 'circle', x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000),
+      size: clamp(t.size || 20, 5, 1000), width: clamp(t.width || 5, 5, 200), angle: Number(t.angle) || 0, color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#ff7a1a',
+      label: str(t.label, 60), ownerId: t.ownerId || sender.id };
+  }
+  // is a map point inside a spell area?
+  function pointInTemplate(m, t, x, y) {
+    const R = t.size * m.grid.size / sqFt(m), dx = x - t.x, dy = y - t.y;
+    if (t.shape === 'circle') return dx * dx + dy * dy <= R * R;
+    if (t.shape === 'cube') return x >= t.x && x <= t.x + R && y >= t.y && y <= t.y + R;
+    const ux = Math.cos(t.angle), uy = Math.sin(t.angle); const along = dx * ux + dy * uy, across = -dx * uy + dy * ux;
+    if (t.shape === 'line') return along >= 0 && along <= R && Math.abs(across) <= t.width * m.grid.size / sqFt(m) / 2;
+    if (t.shape === 'cone') return along >= 0 && along <= R && Math.abs(across) <= along / 2 + 0.01; // 5e cone: as wide as it is long
+    return false;
+  }
+  // which tokens a spell area touches (a token counts if its centre, or most of its square, is inside)
+  function templateHits(m, t) {
+    const out = [];
+    for (const tk of Object.values(m.tokens)) {
+      const s = tk.size * m.grid.size, cx = tk.x + s / 2, cy = tk.y + s / 2, rad = s / 2 * 0.7;
+      if ([[cx, cy], [cx - rad, cy - rad], [cx + rad, cy - rad], [cx - rad, cy + rad], [cx + rad, cy + rad]].some(([x, y]) => pointInTemplate(m, t, x, y))) out.push(tk.id);
+    }
+    return out;
+  }
+  function cleanEffect(e) { return { id: str(e.id || uid(), 20), name: str(e.name || 'Effect', 40), left: clamp(e.left === undefined ? e.rounds : e.left, 0, 9999), rounds: clamp(e.rounds, 0, 9999), conc: !!e.conc, src: e.src ? str(e.src, 20) : null, icon: str(e.icon || '✨', 4) }; }
+  const CR_XP = { '0': 10, '1/8': 25, '1/4': 50, '1/2': 100, '1': 200, '2': 450, '3': 700, '4': 1100, '5': 1800, '6': 2300, '7': 2900, '8': 3900, '9': 5000, '10': 5900, '11': 7200, '12': 8400, '13': 10000, '14': 11500, '15': 13000, '16': 15000, '17': 18000, '18': 20000, '19': 22000, '20': 25000, '21': 33000, '22': 41000, '23': 50000, '24': 62000, '25': 75000, '26': 90000, '27': 105000, '28': 120000, '29': 135000, '30': 155000 };
+  const crXP = cr => CR_XP[String(cr || '').trim().replace(/^0\.125$/, '1/8').replace(/^0\.25$/, '1/4').replace(/^0\.5$/, '1/2')] || 0;
+  // XP thresholds per character: 2014 (easy, medium, hard, deadly), 2024 budget (low, moderate, high)
+  const XP_2014 = [[25, 50, 75, 100], [50, 100, 150, 200], [75, 150, 225, 400], [125, 250, 375, 500], [250, 500, 750, 1100], [300, 600, 900, 1400], [350, 750, 1100, 1700], [450, 900, 1400, 2100], [550, 1100, 1600, 2400], [600, 1200, 1900, 2800],
+    [800, 1600, 2400, 3600], [1000, 2000, 3000, 4500], [1100, 2200, 3400, 5100], [1250, 2500, 3800, 5700], [1400, 2800, 4300, 6400], [1600, 3200, 4800, 7200], [2000, 3900, 5900, 8800], [2100, 4200, 6300, 9500], [2400, 4900, 7300, 10900], [2800, 5700, 8500, 12700]];
+  const XP_2024 = [[50, 75, 100], [100, 150, 200], [150, 225, 400], [250, 375, 500], [500, 750, 1100], [600, 1000, 1400], [750, 1300, 1700], [1000, 1700, 2100], [1300, 2000, 2600], [1600, 2300, 3100],
+    [1900, 2900, 4100], [2200, 3700, 4700], [2600, 4200, 5400], [2900, 4900, 6200], [3300, 5400, 7800], [3800, 6100, 9800], [4500, 7200, 11700], [5000, 8700, 14200], [5500, 10700, 17200], [6400, 13200, 22000]];
+  // how hard a fight is: levels = the party's levels, crs = one CR per monster
+  function encounterDifficulty(levels, crs, ed) {
+    const lv = levels.map(l => clamp(l, 1, 20) - 1); const raw = crs.reduce((a, c) => a + crXP(c), 0);
+    if (ed === '2014') {
+      const steps = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5]; const n = crs.length;
+      let i = n <= 1 ? 1 : n === 2 ? 2 : n <= 6 ? 3 : n <= 10 ? 4 : n <= 14 ? 5 : 6;
+      if (levels.length && levels.length < 3) i++; else if (levels.length >= 6) i--; const mult = steps[clamp(i, 0, 7)];
+      const th = [0, 1, 2, 3].map(k => lv.reduce((a, l) => a + XP_2014[l][k], 0)); const adj = Math.round(raw * mult);
+      const names = ['Trivial', 'Easy', 'Medium', 'Hard', 'Deadly']; let r = 0; for (let k = 0; k < 4; k++) if (adj >= th[k]) r = k + 1;
+      return { xp: raw, adjusted: adj, mult, rating: names[r], thresholds: { Easy: th[0], Medium: th[1], Hard: th[2], Deadly: th[3] } };
+    }
+    const th = [0, 1, 2].map(k => lv.reduce((a, l) => a + XP_2024[l][k], 0));
+    const names = ['Under low', 'Low', 'Moderate', 'High', 'Over high']; let r = 0; for (let k = 0; k < 3; k++) if (raw > (k ? th[k - 1] : 0)) r = k + 1;
+    if (raw > th[2]) r = 4; if (raw === 0) r = 0;
+    return { xp: raw, adjusted: raw, mult: 1, rating: names[r], thresholds: { Low: th[0], Moderate: th[1], High: th[2] } };
+  }
   // conditions a token can show (key, label, badge): the 5e conditions plus common markers
   const CONDITIONS = [['blinded', 'Blinded', '🕶'], ['charmed', 'Charmed', '💞'], ['deafened', 'Deafened', '🔇'], ['frightened', 'Frightened', '😱'], ['grappled', 'Grappled', '✊'],
     ['incapacitated', 'Incapacitated', '💫'], ['invisible', 'Invisible', '👻'], ['paralyzed', 'Paralyzed', '⚡'], ['petrified', 'Petrified', '🗿'], ['poisoned', 'Poisoned', '☣'],
@@ -1271,7 +1346,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
   function cleanConds(c) { return [...new Set((Array.isArray(c) ? c : []).filter(k => COND_KEYS.includes(k)))]; }
   function cleanLight(l) { if (!l || typeof l !== 'object') return null; const b = clamp(l.bright, 0, 1000), d = clamp(l.dim, 0, 1000); return b || d ? { bright: b, dim: Math.max(b, d) } : null; }
   function cleanVision(v) { if (!v || typeof v !== 'object') return null; return { dark: (v.dark === null || v.dark === undefined || v.dark === '') ? null : clamp(v.dark, 0, 1000), blind: !!v.blind }; }
-  function tokenLook(t) { return { light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
+  function cleanAura(a) { if (!a || !(Number(a.r) > 0)) return null; return { r: clamp(a.r, 1, 300), color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : '#ffd166', name: str(a.name, 40) }; }
+  function tokenLook(t) { return { aura: cleanAura(t.aura), elev: clamp(t.elev || 0, -10000, 10000), effects: (Array.isArray(t.effects) ? t.effects : []).slice(0, 20).map(cleanEffect), light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
   function sanitizeToken(t, ownerId) {
     return Object.assign(tokenLook(t), {
       id: str(t.id || uid(), 20), x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000), size: clamp(t.size || 1, 0.25, 10),
@@ -1342,7 +1418,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     const [x1, y1] = tokenCentre(a, m), [x2, y2] = tokenCentre(b, m);
     const cd = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size;
     const gap = Math.max(0, Math.round(cd - (a.size + b.size) / 2));
-    return (gap + 1) * sqFt(m);
+    const flat = (gap + 1) * sqFt(m), dz = Math.abs((a.elev || 0) - (b.elev || 0));
+    return dz ? Math.max(flat, Math.round(dz / sqFt(m)) * sqFt(m)) : flat; // flying: up counts like any other direction
   }
   function safeFormula(f) { f = String(f || '').replace(/\s+/g, ''); if (!f) return ''; if (!/^[+-]/.test(f)) f = '+' + f; try { roll('0' + f); return f; } catch (e) { return null; } }
   const UNARMED = { name: 'Unarmed strike', ability: 'STR', prof: true, damage: '1', type: 'bludgeoning', range: '5', addMod: true };
@@ -1487,7 +1564,28 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 
   // ---------- host: turn a request into committed ops ----------
   // sender = { id, isGM, name }
+  // after any action: a character who stopped concentrating (or dropped to 0 HP) ends the effects of that spell
   function handleRequest(state, req, sender) {
+    const out = handleRequest0(state, req, sender);
+    if (!out || out.error || !out.ops.length) return out;
+    const lost = [];
+    for (const op of out.ops) if (op.type === 'sheet.upsert') {
+      const was = state.sheets[op.sheet.id]; if (!was || !was.concentration) continue;
+      if (op.sheet.concentration && op.sheet.hp && op.sheet.hp.cur <= 0) { op.sheet.concentration = ''; out.ops.push({ type: 'chat', msg: { id: uid(), ts: Date.now(), from: sender.id, name: 'Rules', text: '💫 ' + op.sheet.name + ' drops to 0 HP and loses concentration on ' + was.concentration } }); }
+      if (op.sheet.concentration !== was.concentration) lost.push({ id: op.sheet.id, spell: was.concentration, name: op.sheet.name });
+    }
+    for (const l of lost) {
+      const ended = [];
+      for (const m of Object.values(state.maps)) for (const tk of Object.values(m.tokens)) if ((tk.effects || []).some(e => e.conc && e.src === l.id)) {
+        const pend = out.ops.filter(o => o.type === 'token.update' && o.mapId === m.id && o.id === tk.id && o.patch.effects).pop();
+        const cur = pend ? pend.patch.effects : tk.effects; const keep = cur.filter(e => !(e.conc && e.src === l.id));
+        if (keep.length !== cur.length) { ended.push(tk.name || 'a token'); out.ops.push({ type: 'token.update', mapId: m.id, id: tk.id, patch: { effects: keep } }); }
+      }
+      if (ended.length) out.ops.push({ type: 'chat', msg: { id: uid(), ts: Date.now(), from: sender.id, name: 'Rules', text: '🔮 ' + l.name + ' stopped concentrating: ' + (l.spell || 'their spell') + ' ends on ' + ended.join(', ') } });
+    }
+    return out;
+  }
+  function handleRequest0(state, req, sender) {
     const out = { ops: [], transient: [], error: null };
     const isGM = !!sender.isGM;
     const deny = (why) => { out.error = why || 'Not allowed'; return out; };
@@ -1497,6 +1595,12 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         const text = str(req.text, 2000).trim(); if (!text) return out;
         const m = text.match(/^\/(r|roll|gr|gmroll)\s+(\S+)\s*(.*)$/i);
         if (m) return handleRequest(state, { type: 'roll', formula: m[2], label: m[3], private: /^g/i.test(m[1]) }, sender);
+        // private messages: /w Name message (or the "To" picker next to the chat box)
+        let to = Array.isArray(req.to) ? req.to.filter(id => state.players[id]).slice(0, 20) : null, body = text;
+        const w = !to && text.match(/^\/(w|whisper|dm)\s+("[^"]+"|\S+)\s+([\s\S]+)$/i);
+        if (w) { const who = w[2].replace(/"/g, '').toLowerCase(); const hit = /^(dm|gm)$/.test(who) ? state.players[state.gmId] : Object.values(state.players).find(p => p.name.toLowerCase() === who) || Object.values(state.players).find(p => p.name.toLowerCase().startsWith(who));
+          if (!hit) return deny('No player called "' + w[2].replace(/"/g, '') + '"'); to = [hit.id]; body = w[3]; }
+        if (to && to.length) { const all = [...new Set([sender.id, state.gmId, ...to])]; out.ops.push({ type: 'chat', msg: chatMsg({ text: str(body, 2000), to: all, whisper: to.map(id => state.players[id].name) }) }); return out; }
         out.ops.push({ type: 'chat', msg: chatMsg({ text }) }); return out;
       }
       case 'roll': {
@@ -1615,6 +1719,8 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         if (q.face !== undefined) p.face = clamp(q.face, 0, 8);
         if (q.conds !== undefined) p.conds = cleanConds(q.conds);
         if (q.move !== undefined) p.move = MOVE_MODES.some(x => x[0] === q.move) ? q.move : 'walk';
+        if (q.aura !== undefined) p.aura = cleanAura(q.aura); if (q.elev !== undefined) p.elev = clamp(q.elev, -10000, 10000);
+        if (q.effects !== undefined) p.effects = (Array.isArray(q.effects) ? q.effects : []).slice(0, 20).map(cleanEffect);
         if (q.light !== undefined) p.light = cleanLight(q.light);
         if (q.vision !== undefined) p.vision = cleanVision(q.vision);
         if (isGM) { if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
@@ -1691,7 +1797,12 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         if (i.sort) list.sort(initOrder);
         const rules = i.rules ? { limit: i.rules.limit !== false, turnOnly: !!i.rules.turnOnly } : state.init.rules;
         let round = clamp(state.init.round || 1, 1, 9999), moved = clone(state.init.moved) || {};
-        if (req.newRound) { round += 1; moved = {}; }
+        if (req.newRound) { round += 1; moved = {};
+          const ended = [];
+          for (const mm of Object.values(state.maps)) for (const tk of Object.values(mm.tokens)) if (tk.effects && tk.effects.some(e => e.rounds > 0)) {
+            const keep = []; for (const e of tk.effects) { if (!(e.rounds > 0)) { keep.push(e); continue; } const left = e.left - 1; if (left > 0) keep.push(Object.assign({}, e, { left })); else ended.push(e.name + ' on ' + (tk.name || 'a token')); }
+            out.ops.push({ type: 'token.update', mapId: mm.id, id: tk.id, patch: { effects: keep } }); }
+          if (ended.length) out.ops.push({ type: 'chat', msg: chatMsg({ text: '⌛ Ended: ' + ended.join(', ') }) }); }
         if (!list.length) { round = 1; moved = {}; }
         if (i.resetToken) delete moved[i.resetToken];
         if (i.dashToken) moved[i.dashToken] = (moved[i.dashToken] || 0) - clamp(i.dashFeet || 30, 0, 500); // Dash: more movement this round
@@ -1702,6 +1813,90 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         if (!isGM && t.ownerId !== sender.id) return deny();
         const spd = tokenSpeed(state, t) || 30; const init = clone(state.init); init.moved[t.id] = (init.moved[t.id] || 0) - spd;
         out.ops.push({ type: 'init.set', init }, { type: 'chat', msg: chatMsg({ text: '🏃 ' + (t.name || 'Someone') + ' takes the Dash action (+' + spd + ' ft this round)' }) }); return out;
+      }
+      // ---- drawings ----
+      case 'draw.add': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        if (!isGM && req.mapId !== mapFor(state, sender.id)) return deny('You can only draw on the map you are on');
+        const d = cleanDrawing(req.d || {}, sender, isGM); if (!d) return out;
+        if (!isGM && m.drawings.filter(x => x.ownerId === sender.id).length >= 300) return deny('You have a lot of drawings here. Rub some out first.');
+        out.ops.push({ type: 'draw.add', mapId: m.id, d }); return out;
+      }
+      case 'draw.delete': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        const want = new Set((req.ids || []).map(String));
+        const ids = m.drawings.filter(d => (req.all ? (isGM ? (req.all === 'mine' ? d.ownerId === sender.id : true) : d.ownerId === sender.id) : want.has(d.id)) && (isGM || d.ownerId === sender.id)).map(d => d.id);
+        if (ids.length) out.ops.push({ type: 'draw.delete', mapId: m.id, ids }); return out;
+      }
+      // ---- spell areas ----
+      case 'tmpl.set': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        if (!isGM && req.mapId !== mapFor(state, sender.id)) return deny();
+        const t0 = req.t || {}; const ex = t0.id && m.tmpls[t0.id];
+        if (ex && !isGM && ex.ownerId !== sender.id) return deny('That spell area is someone else\'s');
+        if (!ex && Object.keys(m.tmpls).length >= 100) return deny('Too many spell areas on this map');
+        const t = cleanTemplate(Object.assign({}, t0, { ownerId: ex ? ex.ownerId : sender.id }), sender);
+        out.ops.push({ type: 'tmpl.set', mapId: m.id, t }); return out;
+      }
+      case 'tmpl.delete': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        const ids = req.all ? Object.values(m.tmpls).filter(t => isGM || t.ownerId === sender.id).map(t => t.id) : [String(req.id)].filter(id => m.tmpls[id] && (isGM || m.tmpls[id].ownerId === sender.id));
+        for (const id of ids) out.ops.push({ type: 'tmpl.delete', mapId: m.id, id }); return out;
+      }
+      // roll saves for everything inside a spell area, and optionally deal the damage
+      case 'tmpl.saves': {
+        upgrade(state); const m = state.maps[req.mapId]; const t = m && m.tmpls[req.id]; if (!t) return deny();
+        if (!isGM && t.ownerId !== sender.id) return deny();
+        const ab = ABILS.includes(req.ability) ? req.ability : 'DEX', dc = clamp(req.dc || 13, 1, 40), ed = state.edition;
+        let dmgRoll = null; if (req.damage) { try { dmgRoll = roll(req.damage); } catch (e) { return deny(e.message); } }
+        const ids = (Array.isArray(req.ids) && req.ids.length ? req.ids.map(String) : templateHits(m, t)).filter(id => m.tokens[id]);
+        if (!ids.length) return deny('Nobody is inside that area');
+        const lines = []; const apply = !!req.apply && !!dmgRoll && isGM;
+        for (const id of ids) {
+          const tk = m.tokens[id]; const sh = tk.sheetId && state.sheets[tk.sheetId];
+          const bonus = sh ? saveBonus(sh, ab, ed) : 0; const r = roll('1d20' + (bonus >= 0 ? '+' : '') + bonus); const ok = r.total >= dc;
+          let line = (tk.hidden && !isGM ? 'Someone' : tk.name || 'Token') + ': ' + r.total + (ok ? ' ✓ saves' : ' ✗ fails') + (sh ? '' : ' (no sheet, +0)');
+          if (dmgRoll) {
+            const full = Math.max(0, dmgRoll.total); let n = ok ? (req.half !== false ? Math.floor(full / 2) : 0) : full;
+            if (sh) { const sc = damageScale(sh, req.dtype, !!req.magical); n = Math.floor(n * sc.k); if (sc.why) line += ' · ' + sc.why; }
+            line += ' · ' + n + ' damage';
+            if (apply && sh && n > 0) { const c = clone(sh); const notes = takeDamage(c, n, ed, false); out.ops.push({ type: 'sheet.upsert', sheet: sanitizeSheet(c) }); if (notes.length) line += ' (' + notes.join('; ') + ')'; }
+          }
+          lines.push(line);
+        }
+        const head = '🎯 ' + (t.label || t.shape) + ': ' + ab + ' save, DC ' + dc + (dmgRoll ? ' · ' + dmgRoll.total + ' ' + (req.dtype || '') + ' damage (' + str(req.damage, 30) + ')' : '') + (apply ? ' · applied' : '');
+        out.ops.push({ type: 'chat', msg: chatMsg({ text: head + '\n' + lines.join('\n'), private: !!req.private, to: req.private ? [sender.id, state.gmId] : null }) }); return out;
+      }
+      // ---- effects with a duration ----
+      case 'effect.add': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        const e = cleanEffect(Object.assign({}, req.effect, { id: uid() }));
+        const src = e.src && state.sheets[e.src]; if (!isGM && !(src && src.ownerId === sender.id) && !(req.ids || []).every(id => m.tokens[id] && m.tokens[id].ownerId === sender.id)) return deny('You can put effects on your own token, or from your own character');
+        const names = [];
+        for (const id of (req.ids || []).slice(0, 40)) { const tk = m.tokens[id]; if (!tk) continue; const list = (tk.effects || []).filter(x => !(x.name === e.name && x.src === e.src)).concat([Object.assign({}, e, { id: uid() })]).slice(-20); out.ops.push({ type: 'token.update', mapId: m.id, id, patch: { effects: list } }); names.push(tk.name || 'a token'); }
+        if (names.length) out.ops.push({ type: 'chat', msg: chatMsg({ text: (e.icon || '✨') + ' ' + e.name + ' on ' + names.join(', ') + (e.rounds ? ' for ' + e.rounds + ' round' + (e.rounds === 1 ? '' : 's') : '') + (e.conc && src ? ' (' + src.name + ' is concentrating)' : '') }) });
+        return out;
+      }
+      case 'effect.remove': {
+        upgrade(state); const m = state.maps[req.mapId]; const tk = m && m.tokens[req.id]; if (!tk) return deny();
+        const e = (tk.effects || []).find(x => x.id === req.effectId); if (!e) return out;
+        const src = e.src && state.sheets[e.src]; if (!isGM && tk.ownerId !== sender.id && !(src && src.ownerId === sender.id)) return deny();
+        out.ops.push({ type: 'token.update', mapId: m.id, id: tk.id, patch: { effects: tk.effects.filter(x => x.id !== e.id) } }); return out;
+      }
+      // ---- the DM hands out XP, money and items ----
+      case 'award': {
+        if (!isGM) return deny(); const ids = (req.to || []).filter(id => state.sheets[id]); if (!ids.length) return deny('Pick who gets it');
+        const xp = clamp(req.xp || 0, 0, 1e7), each = req.split ? Math.floor(xp / ids.length) : xp; const coins = {}; for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) coins[k] = clamp((req.coins || {})[k] || 0, 0, 1e9);
+        const lines = [];
+        for (const id of ids) {
+          const s = clone(state.sheets[id]); const bits = [];
+          if (each) { s.xp = clamp((s.xp || 0) + each, 0, 1e9); bits.push(each + ' XP'); }
+          for (const k in coins) { const n = (req.coinSplit === undefined ? req.split : req.coinSplit) ? Math.floor(coins[k] / ids.length) : coins[k]; if (n) { s.coins[k] = (s.coins[k] || 0) + n; bits.push(n + ' ' + k); } }
+          for (const it of (req.items || []).slice(0, 50)) if (it && it.name && (it.to === id || (!it.to && ids.length === 1))) { s.inventory.push({ name: str(it.name, 100), qty: clamp(it.qty || 1, 1, 99999), equipped: false, notes: str(it.notes, 500) }); bits.push((it.qty > 1 ? it.qty + '× ' : '') + str(it.name, 100)); }
+          if (bits.length) { out.ops.push({ type: 'sheet.upsert', sheet: sanitizeSheet(s) }); lines.push(s.name + ': ' + bits.join(', ')); }
+        }
+        if (lines.length) out.ops.push({ type: 'chat', msg: chatMsg({ text: '🎁 ' + (str(req.reason, 80) || 'Rewards') + '\n' + lines.join('\n') }) });
+        return out;
       }
       case 'journal.folder.upsert': {
         if (!isGM) return deny(); upgrade(state);
@@ -1782,6 +1977,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     for (const id in s.sheets) if (!s.sheets[id].ownerId) delete s.sheets[id];
     upgrade(s);
     if (playerId !== s.gmId) {
+      for (const id in s.maps) s.maps[id].drawings = (s.maps[id].drawings || []).filter(d => !d.gmOnly);
       const v = journalView(state, playerId);
       for (const id in s.journal.entries) if (!v.entries.has(id)) delete s.journal.entries[id];
       for (const id in s.journal.folders) if (!v.folders.has(id)) delete s.journal.folders[id];
@@ -1795,6 +1991,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
     const out = [];
     for (const o of ops) {
       if (o.type === 'chat' && !canSeeMsg(o.msg, playerId)) continue;
+      if (o.type === 'draw.add' && o.d.gmOnly) continue;
       if (o.type === 'sheet.upsert' && !o.sheet.ownerId) { out.push({ type: 'sheet.delete', id: o.sheet.id }); continue; }
       if (o.type === 'homebrew.upsert' && o.doc.vis !== 'all') { out.push({ type: 'homebrew.delete', id: o.doc.id }); continue; }
       if (o.type.startsWith('journal.') || o.type.startsWith('audio.track.')) continue;
@@ -2206,7 +2403,7 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 
   root.TF = { uid, code, clone, roll, rollToText, critDice, d20, EDITIONS, ABILS, ABIL_NAMES, SKILLS, CLASSES, HIT_DIE, CASTER, DAMAGE_TYPES, MASTERY, SLOTS, XP_LEVELS,
     mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
-    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
+    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, templateHits, pointInTemplate, encounterDifficulty, crXP, CR_XP, DRAW_KINDS, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, importSheets, fromRoll20, isImg };
@@ -2294,6 +2491,8 @@ window.peerReady = new Promise(function (resolve) {
   let openEntryId = null;
   let S = null;            // the campaign (host: full truth; player: their view)
   window.__tfState = () => S; // read-only peek for the automated tests
+  window.__tfScreen = (x, y) => { const v = view(), r = cv.getBoundingClientRect(); return { x: r.left + x * v.z + v.x, y: r.top + y * v.z + v.y }; }; // map spot → screen spot (tests)
+  window.__tfRequest = r => request(r); // same as using the app; the DM's app still checks everything
   let role = null;         // 'host' | 'client'
   let joinCode = null;
   const net = { peer: null, conns: new Map(), conn: null, online: new Set(), retry: null, closing: false, seq: -1, pending: [], rid: 0, done: new Map() };
@@ -2372,7 +2571,7 @@ window.peerReady = new Promise(function (resolve) {
     S.lastPlayed = Date.now(); saveNow();
     history.replaceState(null, '', '#host=' + S.id);
     showTable();
-    startHostPeer();
+    startHostPeer(); startBackups();
   }
   let hostSweep = null, hostFails = 0;
   async function startHostPeer() {
@@ -2758,6 +2957,7 @@ window.peerReady = new Promise(function (resolve) {
 
   function leave() {
     try { closeNoteWins(); } catch (e) { }
+    if (role === 'host') { try { saveNow(); backupNow('leave'); } catch (e) { } }
     if (role === 'host') saveNow();
     net.closing = true; clearTimeout(net.retry);
     try { net.conn && net.conn.close(); } catch (e) { }
@@ -2867,6 +3067,7 @@ window.peerReady = new Promise(function (resolve) {
   }
   function onOps(ops) {
     let mapChanged = false;
+    if (ops.some(o => /^(tmpl|draw)\./.test(o.type) || (o.type === 'token.update' && o.patch && (o.patch.effects || o.patch.aura !== undefined)))) { if (tool === 'aoe' || tool === 'draw') setTimeout(extraToolPanel, 0); requestAnimationFrame(draw); }
     for (const op of ops) {
       if (op.type === 'map.activate' || op.type === 'map.add' || op.type === 'map.delete' || op.type === 'player.map') mapChanged = true;
       if (op.type === 'map.add' && isGM() && wantNewMapView && op.map.name === wantNewMapView) { gmView = op.map.id; wantNewMapView = null; }
@@ -2885,6 +3086,7 @@ window.peerReady = new Promise(function (resolve) {
     renderAll(ops.some(o => o.type === 'meta' && o.settings)); // who may announce changed: redraw the chat's forward buttons
   }
   function renderPeople() {
+    try { fillChatTo(); } catch (e) { }
     const box = $('#people'); box.textContent = ''; if (!S) return;
     const ids = Object.keys(S.players).sort((a, b) => (b === S.gmId) - (a === S.gmId));
     for (const id of ids) {
@@ -2895,7 +3097,7 @@ window.peerReady = new Promise(function (resolve) {
     }
   }
   $('#leaveBtn').onclick = () => { if (role === 'host' && net.conns.size) askConfirm('Leave the game?', 'Your players will be disconnected until you open the game again. Your game is saved.', 'Leave', leave); else leave(); };
-  $('#backupBtn').onclick = () => { saveNow(); downloadJSON(S, 'table-forge-' + S.name.replace(/[^\w-]+/g, '_') + '.json'); };
+  $('#backupBtn').onclick = () => openBackups();
   function setAllowWeb(on) {
     hostCommit(N.handleRequest(S, { type: 'web.allow', on }, { id: me.id, isGM: true }));
     if (!on) for (const c of net.conns.values()) if (c.web) { try { c.send({ t: 'err', fatal: true, msg: 'The DM switched off web browser joining. Use the Table Forge app to rejoin.' }); } catch (er) { } setTimeout(() => { try { c.close(); } catch (er) { } }, 400); }
@@ -2968,8 +3170,8 @@ window.peerReady = new Promise(function (resolve) {
   function msgEl(m) {
     if (m.combat) return combatMsgEl(m);
     if (m.announce) return announceMsgEl(m);
-    const d = el('div', { class: 'msg' + (m.private ? ' priv' : ''), style: '--c:' + playerColor(m.from) },
-      el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: m.name || playerName(m.from) }));
+    const d = el('div', { class: 'msg' + (m.private ? ' priv' : '') + (m.whisper ? ' whisper' : ''), style: '--c:' + playerColor(m.from) },
+      el('span', { class: 'when', text: timeStr(m.ts) }), el('div', { class: 'who', text: (m.name || playerName(m.from)) + (m.whisper ? ' 🤫 to ' + m.whisper.join(', ') : '') }));
     if (m.roll) {
       const r = m.roll; const badges = [];
       if (m.private) badges.push(el('span', { class: 'badge b-priv', text: 'SECRET' }));
@@ -2990,8 +3192,12 @@ window.peerReady = new Promise(function (resolve) {
   function sendChat() {
     const inp = $('#chatInput'); let t = inp.value.trim(); if (!t) return;
     if ($('#privRoll').checked) t = t.replace(/^\/(r|roll)\s/i, '/gr ');
-    request({ type: 'chat', text: t }); inp.value = '';
+    const to = $('#chatTo').value; request(to && !/^\//.test(t) ? { type: 'chat', text: t, to: [to] } : { type: 'chat', text: t }); inp.value = '';
   }
+  function fillChatTo() { const sel = $('#chatTo'); if (!sel || !S) return; const cur = sel.value; sel.textContent = ''; sel.append(el('option', { value: '', text: 'Everyone' }));
+    for (const p of Object.values(S.players)) if (p.id !== me.id) sel.append(el('option', { value: p.id, text: (p.id === S.gmId ? '🤫 DM' : '🤫 ' + p.name) }));
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''; sel.classList.toggle('whisper', !!sel.value); }
+  $('#chatTo').addEventListener('change', () => $('#chatTo').classList.toggle('whisper', !!$('#chatTo').value));
   $('#sendBtn').onclick = sendChat;
   $('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   $$('#quickdice button[data-roll]').forEach(b => b.onclick = () => request({ type: 'roll', formula: b.dataset.roll, private: $('#privRoll').checked }));
@@ -3048,9 +3254,11 @@ window.peerReady = new Promise(function (resolve) {
       ctx.stroke(); ctx.restore();
     }
     ctx.strokeStyle = TH.p; ctx.globalAlpha = 0.5; ctx.lineWidth = 2 / v.z; ctx.strokeRect(0, 0, m.w, m.h); ctx.globalAlpha = 1;
-    N.upgrade(S); drawFog(m, v); if (isGM() && tool === 'walls' && m.fog.mode !== 'vision') drawWalls(m, v); drawFogDraft(m, v);
+    N.upgrade(S); drawDrawings(m, v); drawFog(m, v); if (isGM() && tool === 'walls' && m.fog.mode !== 'vision') drawWalls(m, v); drawFogDraft(m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'under');
+    drawAuras(m, v);
     for (const t of visibleTokens(m)) drawToken(t, m, v);
+    drawTemplates(m, v);
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'over');
     drawTargeting(m, v);
     if (ruler) {
@@ -3135,6 +3343,7 @@ window.peerReady = new Promise(function (resolve) {
         ctx.fillStyle = '#000d'; ctx.beginPath(); ctx.arc(bx, by, bs / 2, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = k === 'dead' ? '#ff4d4d' : TH.s; ctx.lineWidth = 1.5 / v.z; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillText(c[2], bx, by + bs * 0.04); });
       if (t.conds.includes('dead')) { ctx.strokeStyle = '#ff4d4dcc'; ctx.lineWidth = Math.max(3 / v.z, p * 0.06); ctx.beginPath(); ctx.moveTo(cx - r * 0.6, cy - r * 0.6); ctx.lineTo(cx + r * 0.6, cy + r * 0.6); ctx.moveTo(cx + r * 0.6, cy - r * 0.6); ctx.lineTo(cx - r * 0.6, cy + r * 0.6); ctx.stroke(); }
     }
+    drawTokenExtras(t, cx, cy, r, p, v, y);
     if (selected === t.id) { ctx.strokeStyle = TH.t; ctx.lineWidth = 2 / v.z; ctx.beginPath(); ctx.arc(cx, cy, r + 5 / v.z, 0, Math.PI * 2); ctx.stroke(); }
     const hpShow = sh && sh.hp && sh.hp.max > 0 && (sh.ownerId || isGM() || settings.look.showNpcHp) && sh.hp.cur < N.hpMax(sh, ED());
     if (hpShow) {
@@ -3174,7 +3383,7 @@ window.peerReady = new Promise(function (resolve) {
     closeCtx(); if (!S) return; const m = activeMap(); if (!m) return;
     try { cv.setPointerCapture(e.pointerId); } catch (er) { }
     const w = toWorld(e.offsetX, e.offsetY);
-    if (fogPointer('down', e, w)) return;
+    if (fogPointer('down', e, w) || extraPointer('down', e, w)) return;
     if (e.pointerType === 'touch' && tool === 'move') {
       const lt = hitToken(w.x, w.y);
       if (lt) { const cx = e.clientX, cy = e.clientY, sx = e.offsetX, sy = e.offsetY; longPress = { sx, sy, timer: setTimeout(() => { longPress = null; drag = null; draw(); if (navigator.vibrate) navigator.vibrate(15); openCtx(lt, cx, cy); }, 550) }; }
@@ -3207,7 +3416,7 @@ window.peerReady = new Promise(function (resolve) {
     }
     if (pan) { const v = view(); const dx = e.offsetX - pan.sx, dy = e.offsetY - pan.sy; if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true; v.x += dx; v.y += dy; pan.sx = e.offsetX; pan.sy = e.offsetY; draw(); return; }
     const w = toWorld(e.offsetX, e.offsetY);
-    if (fogPointer('move', e, w)) return;
+    if (fogPointer('move', e, w) || extraPointer('move', e, w)) return;
     if (drag) { drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; draw(); return; }
     if (ruler && ruler.active) { ruler.x2 = w.x; ruler.y2 = w.y; draw(); }
     const t = hitToken(w.x, w.y); cv.style.cursor = tool === 'ruler' || tool === 'target' ? 'crosshair' : tool === 'ping' ? 'cell' : t && canMoveToken(t) ? 'grab' : 'default';
@@ -3222,7 +3431,7 @@ window.peerReady = new Promise(function (resolve) {
   cv.addEventListener('pointerup', e => {
     cancelLongPress(); if (touchEnd(e)) return;
     const m = activeMap();
-    if (!pan && fogPointer('up', e, toWorld(e.offsetX, e.offsetY))) return;
+    if (!pan && (fogPointer('up', e, toWorld(e.offsetX, e.offsetY)) || extraPointer('up', e, toWorld(e.offsetX, e.offsetY)))) return;
     if (pan) { const wasRight = pan.button === 2 && !pan.moved; pan = null; if (wasRight && ctxDown) { const t = hitToken(ctxDown.w.x, ctxDown.w.y); if (t) openCtx(t, ctxDown.x, ctxDown.y); } ctxDown = null; return; }
     if (drag && m) {
       const t = m.tokens[drag.id]; let x = drag.x, y = drag.y;
@@ -3245,7 +3454,7 @@ window.peerReady = new Promise(function (resolve) {
   cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); if (fogPointer('dbl', e, w)) return; const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
   function zoomBy(k) { const v = view(); const cx = W / 2, cy = H / 2; const nz = Math.max(0.05, Math.min(8, v.z * k)); v.x = cx - (cx - v.x) * (nz / v.z); v.y = cy - (cy - v.y) * (nz / v.z); v.z = nz; draw(); }
   $('#zoomIn').onclick = () => zoomBy(1.25); $('#zoomOut').onclick = () => zoomBy(0.8); $('#centerBtn').onclick = () => fitView(true);
-  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
+  $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; drawDraft = null; aoeDraft = null; aoeSel = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('#overlay2')) { closeLayer(); return; }
     if (e.key === 'Escape' && openSheet && sheetEditing && $('#overlay')) { mustFinishSheet(); return; }
@@ -3272,6 +3481,10 @@ window.peerReady = new Promise(function (resolve) {
     if (canMoveToken(t)) {
       items.push(['Rename…', () => askText('Token name', t.name, n => upd({ name: n }))]);
       items.push(['Size… (now ' + t.size + ')', () => openTokenSize(t)]);
+      items.push(['✨ Add effect… (Bless, Hunter\'s Mark…)', () => openEffectDialog(m, [t.id])]);
+      for (const ef of (t.effects || [])) items.push(['✕ End ' + ef.name + (ef.rounds ? ' (' + ef.left + ' left)' : ''), () => request({ type: 'effect.remove', mapId: m.id, id: t.id, effectId: ef.id })]);
+      items.push([(t.aura ? '🌟 Aura (' + t.aura.r + ' ft)…' : '🌟 Aura…'), () => openAuraDialog(m, t)]);
+      items.push([(t.elev ? '🪽 Height (' + t.elev + ' ft)…' : '🪽 Height / flying…'), () => openHeightDialog(m, t)]);
       if (t.sheetId && S.sheets[t.sheetId]) items.push(['🏃 Speed & movement… (' + ({ walk: 'walking', fly: 'flying', swim: 'swimming', climb: 'climbing', burrow: 'burrowing' })[t.move || 'walk'] + ' ' + N.tokenSpeed(S, t) + ' ft)', () => openSpeed(t.sheetId, { mapId: m.id, id: t.id })]);
       items.push(['Bigger', () => upd({ size: Math.min(10, t.size + (t.size < 1 ? 0.25 : 1)) })]);
       items.push(['Smaller', () => upd({ size: Math.max(0.25, t.size - (t.size <= 1 ? 0.25 : 1)) })]);
@@ -3618,19 +3831,21 @@ window.peerReady = new Promise(function (resolve) {
     const box = $('#initPane'); box.textContent = '';
     const init = N.upgrade(S).init;
     const set = (list, turn, extra) => request(Object.assign({ type: 'init.set', init: { list, turn: turn === undefined ? init.turn : turn } }, extra || {}));
+    if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'small grow', text: '⚔ Encounter builder', onclick: openEncounterBuilder }), el('button', { class: 'small grow', text: '🎁 Loot & XP', onclick: openRewards })));
     const mine = Object.values(S.sheets).filter(s => s.ownerId === me.id || (isGM() && !s.ownerId));
     if (mine.length) box.append(el('div', { class: 'row', style: 'flex-wrap:wrap' }, ...mine.map(s => el('button', { class: 'small primary', text: '🎲 ' + s.name, title: 'Roll initiative (d20 ' + sign(N.initBonus(s, ED())) + ')', onclick: () => rollInit(s) }))));
     if (!init.list.length) { box.append(el('div', { class: 'dim', text: 'Nobody has rolled initiative yet. Roll from the buttons above or from a character sheet. Once someone is on the list, combat movement rules switch on.' })); }
     else box.append(el('div', { class: 'row' }, el('span', { class: 'section-h grow', style: 'margin:0', text: 'Round ' + init.round }),
       el('span', { class: 'dim', style: 'font-size:.75rem', text: init.rules.limit ? 'Movement: speed per round' + (init.rules.turnOnly ? ', on your turn only' : '') : 'Movement: unlimited' })));
     const m = activeMap();
-    const tokFor = e => m && e.sheetId ? Object.values(m.tokens).find(t => t.sheetId === e.sheetId) : null;
+    const tokFor = e => !m ? null : e.sheetId ? Object.values(m.tokens).find(t => t.sheetId === e.sheetId) : Object.values(m.tokens).find(t => t.name === e.name) || null;
     init.list.forEach((e, i) => {
       const t = tokFor(e); const b = t ? moveBudget(t) : null;
       box.append(el('div', { class: 'init-row' + (i === init.turn ? ' cur' : '') },
         el('span', { class: 'v', text: String(e.value) }),
         (init.list[i - 1] && init.list[i - 1].value === e.value) || (init.list[i + 1] && init.list[i + 1].value === e.value) ? el('span', { class: 'badge b-vis', title: 'Tied: the higher Dexterity score goes first', text: 'DEX ' + (e.dex ?? 10) }) : null,
         el('div', { class: 'grow' }, el('div', { text: e.name }),
+          t && t.effects && t.effects.length ? el('div', { class: 'init-fx' }, ...t.effects.map(ef => el('span', { class: 'fx-chip' + (ef.conc ? ' conc' : ''), title: ef.conc ? 'Concentration' : '', text: (ef.icon || '✨') + ' ' + ef.name + (ef.rounds ? ' · ' + ef.left : '') }))) : null,
           b ? el('div', { class: 'dim', style: 'font-size:.72rem', text: 'moved ' + (b.used || 0) + ' / ' + b.run + ' ft' + (b.left <= 0 ? ' · no movement left' : b.used < 0 ? ' · dashing' : '') }) : null, e.sheetId && S.sheets[e.sheetId] ? el('div', { class: 'dim', style: 'font-size:.72rem', text: 'AC ' + S.sheets[e.sheetId].ac + ' · HP ' + (S.sheets[e.sheetId].ownerId || isGM() ? S.sheets[e.sheetId].hp.cur + '/' + N.hpMax(S.sheets[e.sheetId], ED()) : N.hpStatus(S.sheets[e.sheetId], ED()).label) }) : null),
         i === init.turn ? el('span', { class: 'badge b-crit', text: 'NOW' }) : null,
         isGM() && t && b && b.used ? el('button', { class: 'small ghost', text: '↺', title: 'Give back this round\'s movement', onclick: () => set(init.list, init.turn, { init: { list: init.list, turn: init.turn, resetToken: t.id } }) }) : null,
@@ -3667,7 +3882,7 @@ window.peerReady = new Promise(function (resolve) {
       el('button', { class: 'pink grow', text: '⇩ Import', title: 'Load a character from Table Forge or Roll20', onclick: importCharacterFile })),
       el('button', { text: '📦 Add from my library', title: 'Characters and NPCs you saved, from any game', onclick: openVaultPicker }));
     if (isGM()) box.append(el('div', { class: 'row' }, el('button', { class: 'grow', text: '+ New NPC', onclick: () => newSheet('npc') }), el('button', { class: 'grow', text: '+ New monster', onclick: () => newSheet('monster') })),
-      el('button', { class: 'pink', text: '🐉 Monster library (core rules + homebrew)', onclick: openNpcLibrary }));
+      el('button', { class: 'pink', text: '🐉 Monster library (core rules + homebrew)', onclick: openNpcLibrary }), el('div', { class: 'row' }, el('button', { class: 'grow', text: '⚔ Encounter builder', onclick: openEncounterBuilder }), el('button', { class: 'grow', text: '🎁 Loot & XP', onclick: openRewards })));
     const list = Object.values(S.sheets).sort((a, b) => ((b.ownerId === me.id) - (a.ownerId === me.id)) || ((a.kind === 'pc') ? -1 : 1) - ((b.kind === 'pc') ? -1 : 1) || a.name.localeCompare(b.name));
     if (!list.length) box.append(el('p', { class: 'dim', text: 'No characters yet. Make one with + New character.' }));
     for (const s of list) {
@@ -5201,6 +5416,368 @@ window.peerReady = new Promise(function (resolve) {
   // ================= TOKEN SIZE & AMMO TRACKER =================
   const SIZE_PRESETS = [[0.5, '½'], [1, '1'], [2, '2'], [3, '3'], [4, '4']];
   function setTokenSize(t, size) { const m = activeMap(); if (!m) return; size = Math.max(0.25, Math.min(10, Math.round(size * 4) / 4)); t.size = size; draw(); request({ type: 'token.update', mapId: m.id, id: t.id, patch: { size } }); }
+  // ================= DRAWING, SPELL AREAS, EFFECTS, AURAS, HEIGHT =================
+  const drawOpts = Object.assign({ kind: 'pen', color: '#ff3344', w: 4, gmOnly: false, erase: false, size: 28 }, LS.get('tf-draw-opts', {}));
+  const aoeOpts = Object.assign({ shape: 'circle', size: 20, width: 5, color: '#ff7a1a', label: '' }, LS.get('tf-aoe-opts', {}));
+  let drawDraft = null, aoeDraft = null, aoeSel = null, aoeMove = null;
+  const pxPerFt = m => m.grid.size / N.sqFt(m);
+  const DRAW_COLORS = ['#ff3344', '#ff9f1c', '#ffd166', '#5fd068', '#2f80ed', '#9b4dff', '#ffffff', '#111111'];
+  const AOE_PRESETS = [['Fireball', 'circle', 20], ['Burning Hands', 'cone', 15], ['Lightning Bolt', 'line', 100], ['Thunderwave', 'cube', 15], ['Cone of Cold', 'cone', 60], ['Spirit Guardians', 'circle', 15], ['Fog Cloud', 'circle', 20], ['Breath (cone)', 'cone', 30]];
+  // ---- drawing on the map ----
+  function drawShape(c, d, v, draft) {
+    c.save(); c.strokeStyle = d.color; c.fillStyle = d.color; c.lineWidth = d.w; c.lineCap = 'round'; c.lineJoin = 'round'; if (d.gmOnly) c.setLineDash([d.w * 3, d.w * 2]);
+    if (d.gmOnly && !draft) c.globalAlpha = 0.75;
+    const [a, b] = [d.pts[0], d.pts[d.pts.length - 1]];
+    if (d.kind === 'pen') { c.beginPath(); d.pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](p[0], p[1])); if (d.pts.length === 1) c.lineTo(a[0] + 0.1, a[1]); c.stroke(); }
+    else if (d.kind === 'line' || d.kind === 'arrow') { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+      if (d.kind === 'arrow') { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = Math.max(12, d.w * 4); c.setLineDash([]); c.beginPath(); c.moveTo(b[0], b[1]); c.lineTo(b[0] - Math.cos(ang - 0.45) * L, b[1] - Math.sin(ang - 0.45) * L); c.lineTo(b[0] - Math.cos(ang + 0.45) * L, b[1] - Math.sin(ang + 0.45) * L); c.closePath(); c.fill(); } }
+    else if (d.kind === 'rect') { c.beginPath(); c.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); if (d.fill) { c.globalAlpha *= 0.3; c.fill(); c.globalAlpha /= 0.3; } c.stroke(); }
+    else if (d.kind === 'circle') { c.beginPath(); c.arc(a[0], a[1], Math.hypot(b[0] - a[0], b[1] - a[1]), 0, Math.PI * 2); if (d.fill) { c.globalAlpha *= 0.3; c.fill(); c.globalAlpha /= 0.3; } c.stroke(); }
+    else if (d.kind === 'text') { c.setLineDash([]); c.font = '700 ' + d.size + 'px ' + mapFont(); c.textBaseline = 'top'; c.lineWidth = Math.max(2, d.size / 7); c.strokeStyle = '#000c'; c.strokeText(d.text, a[0], a[1]); c.fillText(d.text, a[0], a[1]); }
+    c.restore();
+  }
+  function drawDrawings(m, v) { for (const d of (m.drawings || [])) if (!d.gmOnly || isGM()) drawShape(ctx, d, v); if (drawDraft && drawDraft.mapId === m.id) drawShape(ctx, drawDraft, v, true); }
+  const nearSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  function hitDrawing(m, w, tol) {
+    const p = [w.x, w.y]; const mine = (m.drawings || []).filter(d => (isGM() || d.ownerId === me.id) && (!d.gmOnly || isGM()));
+    for (let i = mine.length - 1; i >= 0; i--) { const d = mine[i], a = d.pts[0], b = d.pts[d.pts.length - 1]; const tl = tol + d.w;
+      if (d.kind === 'pen' && d.pts.some((q, j) => j && nearSeg(p, d.pts[j - 1], q) < tl)) return d;
+      if ((d.kind === 'line' || d.kind === 'arrow') && nearSeg(p, a, b) < tl) return d;
+      if (d.kind === 'rect') { const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); if ([[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]].some(s => nearSeg(p, [s[0], s[1]], [s[2], s[3]]) < tl) || (d.fill && p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1)) return d; }
+      if (d.kind === 'circle') { const R = Math.hypot(b[0] - a[0], b[1] - a[1]), dd = Math.hypot(p[0] - a[0], p[1] - a[1]); if (Math.abs(dd - R) < tl || (d.fill && dd < R)) return d; }
+      if (d.kind === 'text') { ctx.font = '700 ' + d.size + 'px ' + mapFont(); const tw = ctx.measureText(d.text).width; if (p[0] > a[0] - tol && p[0] < a[0] + tw + tol && p[1] > a[1] - tol && p[1] < a[1] + d.size + tol) return d; }
+    }
+    return null;
+  }
+  // ---- spell areas ----
+  function tmplPath(c, t, m) {
+    const R = t.size * pxPerFt(m); c.beginPath();
+    if (t.shape === 'circle') c.arc(t.x, t.y, R, 0, Math.PI * 2);
+    else if (t.shape === 'cube') c.rect(t.x, t.y, R, R);
+    else { const ux = Math.cos(t.angle), uy = Math.sin(t.angle), nx = -uy, ny = ux;
+      if (t.shape === 'cone') { c.moveTo(t.x, t.y); c.lineTo(t.x + ux * R + nx * R / 2, t.y + uy * R + ny * R / 2); c.lineTo(t.x + ux * R - nx * R / 2, t.y + uy * R - ny * R / 2); c.closePath(); }
+      else { const hw = t.width * pxPerFt(m) / 2; c.moveTo(t.x + nx * hw, t.y + ny * hw); c.lineTo(t.x + ux * R + nx * hw, t.y + uy * R + ny * hw); c.lineTo(t.x + ux * R - nx * hw, t.y + uy * R - ny * hw); c.lineTo(t.x - nx * hw, t.y - ny * hw); c.closePath(); } }
+  }
+  function drawTemplates(m, v) {
+    const all = Object.values(m.tmpls || {}).concat(aoeDraft && aoeDraft.mapId === m.id ? [aoeDraft] : []);
+    for (const t of all) {
+      const sel = aoeSel === t.id || t === aoeDraft;
+      ctx.save(); tmplPath(ctx, t, m); ctx.globalAlpha = sel ? 0.32 : 0.2; ctx.fillStyle = t.color; ctx.fill(); ctx.globalAlpha = 0.95; ctx.strokeStyle = t.color; ctx.lineWidth = (sel ? 3 : 2) / v.z; if (t === aoeDraft) ctx.setLineDash([8 / v.z, 5 / v.z]); ctx.stroke(); ctx.setLineDash([]);
+      // tokens inside get a ring in the area's colour
+      for (const id of N.templateHits(m, t)) { const tk = m.tokens[id]; if (!tk || (tk.hidden && !isGM())) continue; const p = tokenPx(tk, m); ctx.beginPath(); ctx.arc(tk.x + p / 2, tk.y + p / 2, p / 2 + 4 / v.z, 0, Math.PI * 2); ctx.lineWidth = 3 / v.z; ctx.strokeStyle = t.color; ctx.stroke(); }
+      const label = (t.label ? t.label + ' · ' : '') + t.size + ' ft' + (t.shape === 'line' ? ' × ' + t.width : '') + ' ' + ({ circle: 'radius', cone: 'cone', line: 'line', cube: 'cube' })[t.shape];
+      ctx.font = 'bold ' + (13 / v.z) + 'px ' + mapFont(); const tw = ctx.measureText(label).width; const lx = t.x + (t.shape === 'cube' ? 4 / v.z : -tw / 2), ly = t.y - (t.shape === 'cube' ? 6 : 14) / v.z;
+      ctx.fillStyle = '#000b'; ctx.fillRect(lx - 4 / v.z, ly - 13 / v.z, tw + 8 / v.z, 17 / v.z); ctx.fillStyle = '#fff'; ctx.fillText(label, lx, ly); ctx.restore();
+    }
+  }
+  function hitTemplate(m, w) { const list = Object.values(m.tmpls || {}).reverse(); for (const t of list) if (N.pointInTemplate(m, t, w.x, w.y)) return t; return null; }
+  const snapPt = (m, w, half) => { const g = m.grid.size, s = half ? g / 2 : g; return { x: Math.round((w.x - m.grid.ox) / s) * s + m.grid.ox, y: Math.round((w.y - m.grid.oy) / s) * s + m.grid.oy }; };
+  // ---- auras and token extras (effects, height) ----
+  function drawAuras(m, v) {
+    for (const t of visibleTokens(m)) { if (!t.aura) continue; const p = tokenPx(t, m), cx = t.x + p / 2, cy = t.y + p / 2, R = t.aura.r * pxPerFt(m) + p / 2;
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); const g = ctx.createRadialGradient(cx, cy, p / 2, cx, cy, R); g.addColorStop(0, t.aura.color + '44'); g.addColorStop(1, t.aura.color + '14'); ctx.fillStyle = g; ctx.fill();
+      ctx.strokeStyle = t.aura.color + 'aa'; ctx.lineWidth = 2 / v.z; ctx.setLineDash([6 / v.z, 4 / v.z]); ctx.stroke(); ctx.restore(); }
+  }
+  function drawTokenExtras(t, cx, cy, r, p, v, y) {
+    if (t.effects && t.effects.length) { // effect pills under the name area, left side
+      const bs = Math.max(12 / v.z, p * 0.22); ctx.save(); ctx.font = 'bold ' + (bs * 0.62) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      t.effects.slice(0, 6).forEach((e, i) => { const ang = Math.PI * 0.75 + i * 0.55, bx = cx + Math.cos(ang) * (r + bs * 0.1), by = cy + Math.sin(ang) * (r + bs * 0.1);
+        ctx.fillStyle = '#1b1035e6'; ctx.beginPath(); ctx.arc(bx, by, bs / 2, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = e.conc ? '#c39bff' : '#ffd166'; ctx.lineWidth = 1.5 / v.z; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillText(e.rounds ? String(e.left) : (e.icon || '✨'), bx, by + 0.5 / v.z); });
+      ctx.restore();
+    }
+    if (t.elev) { const s = Math.max(11 / v.z, p * 0.2); const txt = (t.elev > 0 ? '↑' : '↓') + Math.abs(t.elev); ctx.save(); ctx.font = 'bold ' + s + 'px sans-serif'; const tw = ctx.measureText(txt).width;
+      ctx.fillStyle = '#0b3d63e6'; ctx.fillRect(cx - p / 2, y - s * 0.2, tw + s * 0.5, s * 1.2); ctx.fillStyle = '#9fe3ff'; ctx.textBaseline = 'top'; ctx.fillText(txt, cx - p / 2 + s * 0.25, y); ctx.restore(); }
+  }
+  function drawExtraDraft() { }
+  // ---- mouse/touch for the two tools ----
+  function extraPointer(kind, e, w) {
+    if (tool !== 'draw' && tool !== 'aoe') return false; const m = activeMap(); if (!m) return false;
+    if (e.button === 1 || e.button === 2) return false;
+    if (tool === 'draw') {
+      if (drawOpts.erase) { if (kind === 'down' || (kind === 'move' && e.buttons)) { const d = hitDrawing(m, w, 8 / view().z); if (d) request({ type: 'draw.delete', mapId: m.id, ids: [d.id] }); } return kind !== 'dbl'; }
+      if (kind === 'down') {
+        if (drawOpts.kind === 'text') { const t = prompt('Text to put on the map'); if (t && t.trim()) request({ type: 'draw.add', mapId: m.id, d: { kind: 'text', text: t.trim(), pts: [[w.x, w.y]], color: drawOpts.color, size: drawOpts.size, gmOnly: isGM() && drawOpts.gmOnly } }); return true; }
+        drawDraft = { mapId: m.id, kind: drawOpts.kind, pts: [[w.x, w.y]], color: drawOpts.color, w: drawOpts.w / view().z * (drawOpts.kind === 'pen' ? 1 : 1), fill: !!drawOpts.fill, gmOnly: isGM() && drawOpts.gmOnly };
+        drawDraft.w = drawOpts.w; draw(); return true;
+      }
+      if (kind === 'move' && drawDraft) { const last = drawDraft.pts[drawDraft.pts.length - 1]; if (drawDraft.kind === 'pen') { if (Math.hypot(w.x - last[0], w.y - last[1]) > 2 / view().z) drawDraft.pts.push([w.x, w.y]); } else drawDraft.pts[1] = [w.x, w.y]; draw(); return true; }
+      if (kind === 'up' && drawDraft) { const d = drawDraft; drawDraft = null; if (d.pts.length > 1 || d.kind === 'pen') request({ type: 'draw.add', mapId: m.id, d: Object.assign({}, d, { mapId: undefined }) }); draw(); return true; }
+      return kind !== 'dbl';
+    }
+    // spell areas
+    if (kind === 'down') {
+      const hit = hitTemplate(m, w);
+      if (hit) { aoeSel = hit.id; if (isGM() || hit.ownerId === me.id) aoeMove = { id: hit.id, dx: w.x - hit.x, dy: w.y - hit.y }; toolPanel(); draw(); return true; }
+      const o = snapPt(m, w, aoeOpts.shape !== 'circle'); aoeSel = null;
+      aoeDraft = { mapId: m.id, shape: aoeOpts.shape, x: o.x, y: o.y, size: aoeOpts.size, width: aoeOpts.width, angle: 0, color: aoeOpts.color, label: aoeOpts.label, start: w }; draw(); return true;
+    }
+    if (kind === 'move' && aoeMove) { const t = m.tmpls[aoeMove.id]; if (t) { const s = snapPt(m, { x: w.x - aoeMove.dx, y: w.y - aoeMove.dy }, t.shape !== 'circle'); aoeDraft = Object.assign({}, t, { x: s.x, y: s.y, mapId: m.id, id: t.id }); aoeSel = null; draw(); } return true; }
+    if (kind === 'move' && aoeDraft && !aoeDraft.id) {
+      const dx = w.x - aoeDraft.x, dy = w.y - aoeDraft.y, dist = Math.hypot(w.x - aoeDraft.start.x, w.y - aoeDraft.start.y);
+      if (aoeDraft.shape === 'cone' || aoeDraft.shape === 'line') { aoeDraft.angle = Math.atan2(dy, dx); if (e.shiftKey) aoeDraft.angle = Math.round(aoeDraft.angle / (Math.PI / 4)) * Math.PI / 4; }
+      if (dist > m.grid.size * 0.6 && !e.ctrlKey) { const ft = Math.max(5, Math.round(Math.hypot(dx, dy) / pxPerFt(m) / 5) * 5); if (aoeDraft.shape !== 'line' || ft > aoeOpts.size) aoeDraft.size = aoeDraft.shape === 'line' ? Math.max(aoeOpts.size, ft) : ft; }
+      draw(); return true;
+    }
+    if (kind === 'up') {
+      if (aoeMove) { const d = aoeDraft; aoeMove = null; aoeDraft = null; if (d) { request({ type: 'tmpl.set', mapId: m.id, t: Object.assign({}, d, { mapId: undefined }) }); aoeSel = d.id; } toolPanel(); draw(); return true; }
+      if (aoeDraft) { const d = aoeDraft; aoeDraft = null; const id = N.uid(); request({ type: 'tmpl.set', mapId: m.id, t: { id, shape: d.shape, x: d.x, y: d.y, size: d.size, width: d.width, angle: d.angle, color: d.color, label: d.label } }); aoeSel = id; toolPanel(); draw(); return true; }
+    }
+    return kind !== 'dbl';
+  }
+  function extraToolPanel() {
+    let p = $('#toolopts'); if (p) p.remove(); const m = activeMap(); if (!m) return;
+    const seg = (opts, cur, set) => el('div', { class: 'seg', style: 'flex-wrap:wrap' }, ...opts.map(([v, l]) => el('button', { class: 'small' + (cur === v ? ' primary' : ' ghost'), text: l, onclick: () => { set(v); save(); } })));
+    const save = () => { LS.set('tf-draw-opts', drawOpts); LS.set('tf-aoe-opts', aoeOpts); extraToolPanel(); draw(); };
+    if (tool === 'draw') {
+      const mineN = (m.drawings || []).filter(d => d.ownerId === me.id).length;
+      p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '✏️ Draw' }),
+        seg([['pen', '✎ Pen'], ['line', '╱ Line'], ['arrow', '➜ Arrow'], ['rect', '▭ Box'], ['circle', '◯ Circle'], ['text', 'T Text']], drawOpts.erase ? null : drawOpts.kind, v => { drawOpts.kind = v; drawOpts.erase = false; }),
+        el('div', { class: 'row', style: 'gap:3px;flex-wrap:wrap' }, ...DRAW_COLORS.map(c => el('button', { class: 'tm-sw' + (drawOpts.color === c ? ' on' : ''), style: 'background:' + c + (drawOpts.color === c ? ';outline:2px solid var(--t)' : ''), onclick: () => { drawOpts.color = c; save(); } })),
+          el('input', { type: 'color', value: drawOpts.color, style: 'width:26px;height:22px;padding:0', oninput: e => { drawOpts.color = e.target.value; LS.set('tf-draw-opts', drawOpts); } })),
+        el('div', { class: 'row' }, el('span', { class: 'dim', text: drawOpts.kind === 'text' ? 'Size' : 'Width' }), el('input', { type: 'range', min: drawOpts.kind === 'text' ? 12 : 1, max: drawOpts.kind === 'text' ? 120 : 30, value: drawOpts.kind === 'text' ? drawOpts.size : drawOpts.w, class: 'grow', oninput: e => { if (drawOpts.kind === 'text') drawOpts.size = Number(e.target.value); else drawOpts.w = Number(e.target.value); LS.set('tf-draw-opts', drawOpts); } })),
+        drawOpts.kind === 'rect' || drawOpts.kind === 'circle' ? el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: !!drawOpts.fill, onchange: e => { drawOpts.fill = e.target.checked; save(); } }), 'Fill it in') : null,
+        isGM() ? el('label', { class: 'row', style: 'font-size:.78rem' }, el('input', { type: 'checkbox', checked: !!drawOpts.gmOnly, onchange: e => { drawOpts.gmOnly = e.target.checked; save(); } }), '🔒 Only I can see it (dashed)') : null,
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, el('button', { class: 'small' + (drawOpts.erase ? ' primary' : ''), text: '🧽 Rub out', title: 'Click or drag over drawings to remove them', onclick: () => { drawOpts.erase = !drawOpts.erase; save(); } }),
+          el('button', { class: 'small', text: '↶ Undo', disabled: !mineN, onclick: () => { const mine = (m.drawings || []).filter(d => d.ownerId === me.id); const last = mine[mine.length - 1]; if (last) request({ type: 'draw.delete', mapId: m.id, ids: [last.id] }); setTimeout(extraToolPanel, 80); } }),
+          el('button', { class: 'small ghost', text: 'Clear mine', disabled: !mineN, onclick: () => { request({ type: 'draw.delete', mapId: m.id, all: 'mine' }); setTimeout(extraToolPanel, 80); } }),
+          isGM() ? el('button', { class: 'small ghost danger', text: 'Clear all', onclick: () => askConfirm('Remove every drawing on this map?', 'Players\' drawings too.', 'Remove all', () => request({ type: 'draw.delete', mapId: m.id, all: true })) }) : null),
+        el('div', { class: 'dim', style: 'font-size:.72rem', text: isGM() ? 'Drawings sit under the fog, so they stay hidden in dark areas.' : 'Everyone sees what you draw.' }));
+    } else {
+      const sel = aoeSel && m.tmpls[aoeSel];
+      p = el('div', { id: 'toolopts', class: 'frame' }, el('b', { text: '🔥 Spell areas' }),
+        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:3px' }, ...AOE_PRESETS.map(([n, sh, sz]) => el('button', { class: 'small ghost', text: n, onclick: () => { aoeOpts.shape = sh; aoeOpts.size = sz; aoeOpts.label = n; save(); } }))),
+        seg([['circle', '◯ Sphere'], ['cone', '◣ Cone'], ['line', '━ Line'], ['cube', '▢ Cube']], aoeOpts.shape, v => { aoeOpts.shape = v; }),
+        el('div', { class: 'row' }, el('span', { class: 'dim', text: aoeOpts.shape === 'circle' ? 'Radius' : aoeOpts.shape === 'cube' ? 'Side' : 'Length' }), el('input', { type: 'number', min: 5, step: 5, value: aoeOpts.size, style: 'width:64px', onchange: e => { aoeOpts.size = Math.max(5, Number(e.target.value) || 5); save(); } }), el('span', { text: 'ft' }),
+          aoeOpts.shape === 'line' ? el('span', { class: 'dim', text: 'wide' }) : null, aoeOpts.shape === 'line' ? el('input', { type: 'number', min: 5, step: 5, value: aoeOpts.width, style: 'width:54px', onchange: e => { aoeOpts.width = Math.max(5, Number(e.target.value) || 5); save(); } }) : null,
+          el('input', { type: 'color', value: aoeOpts.color, style: 'width:26px;height:22px;padding:0', onchange: e => { aoeOpts.color = e.target.value; save(); } })),
+        el('input', { placeholder: 'Label (e.g. Fireball)', value: aoeOpts.label, onchange: e => { aoeOpts.label = e.target.value; save(); } }),
+        el('div', { class: 'dim', style: 'font-size:.72rem;line-height:1.35', text: 'Click to place. Drag to aim a cone or line (Shift: 45° steps) or to size it. Drag a placed area to move it.' }),
+        sel ? el('div', { class: 'tm-sec', style: 'margin-top:4px' }, el('div', { class: 'tm-h', text: (sel.label || 'Selected area') }),
+          el('div', { class: 'dim', style: 'font-size:.78rem', text: (() => { const h = N.templateHits(m, sel).map(id => m.tokens[id]).filter(t => t && (!t.hidden || isGM())).map(t => t.name); return h.length ? 'Inside: ' + h.join(', ') : 'Nobody inside'; })() }),
+          el('div', { class: 'row', style: 'flex-wrap:wrap;gap:4px' }, (isGM() || sel.ownerId === me.id) ? el('button', { class: 'small primary', text: '🎲 Roll saves…', onclick: () => openSaveDialog(m, sel) }) : null,
+            el('button', { class: 'small', text: '✨ Add effect…', onclick: () => openEffectDialog(m, N.templateHits(m, sel), sel.label) }),
+            (isGM() || sel.ownerId === me.id) ? el('button', { class: 'small ghost danger', text: 'Remove', onclick: () => { request({ type: 'tmpl.delete', mapId: m.id, id: sel.id }); aoeSel = null; setTimeout(extraToolPanel, 60); } }) : null)) : null,
+        el('div', { class: 'row', style: 'gap:4px' }, el('button', { class: 'small ghost', text: 'Remove all mine', onclick: () => { request({ type: 'tmpl.delete', mapId: m.id, all: true }); aoeSel = null; setTimeout(extraToolPanel, 60); } })));
+    }
+    $('#stage').appendChild(p);
+  }
+  function openSaveDialog(m, t) {
+    const md = layer('🎲 Saves: ' + (t.label || 'spell area'));
+    const ids = N.templateHits(m, t);
+    const caster = Object.values(S.sheets).find(s => s.ownerId === (t.ownerId === S.gmId ? null : t.ownerId) && s.kind === 'pc') || null;
+    const dcGuess = (caster && N.spellDC(caster)) || 13;
+    const ab = el('select', null, ...N.ABILS.map(a => el('option', { value: a, text: a, selected: a === (/(burning|fire|lightning|breath|cone of cold)/i.test(t.label) ? 'DEX' : /thunder/i.test(t.label) ? 'CON' : 'DEX') })));
+    const dc = el('input', { type: 'number', value: dcGuess, min: 1, max: 40, style: 'width:64px' });
+    const dmg = el('input', { placeholder: 'e.g. 8d6 (empty = saves only)', value: ({ Fireball: '8d6', 'Burning Hands': '3d6', 'Lightning Bolt': '8d6', Thunderwave: '2d8', 'Cone of Cold': '8d8' })[t.label] || '' });
+    const dt = el('input', { placeholder: 'fire', value: ({ Fireball: 'fire', 'Burning Hands': 'fire', 'Lightning Bolt': 'lightning', Thunderwave: 'thunder', 'Cone of Cold': 'cold' })[t.label] || '', style: 'width:100px' });
+    const half = el('input', { type: 'checkbox', checked: true }), apply = el('input', { type: 'checkbox', checked: isGM() }), priv = el('input', { type: 'checkbox' });
+    const picks = ids.map(id => [id, el('input', { type: 'checkbox', checked: true })]);
+    md.append(el('div', { class: 'col', style: 'gap:6px' },
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Who rolls' }), ...picks.map(([id, cb]) => { const tk = m.tokens[id]; return el('label', { class: 'row' }, cb, tk.name || 'Token', tk.sheetId ? null : el('span', { class: 'dim', text: '(no sheet: +0)' })); }), ids.length ? null : el('div', { class: 'dim', text: 'Nobody is inside.' })),
+      el('div', { class: 'row' }, el('label', { text: 'Save' }), ab, el('label', { text: 'DC' }), dc),
+      el('div', { class: 'row' }, el('label', { text: 'Damage' }), dmg, dt),
+      el('label', { class: 'row' }, half, 'Half damage on a save'),
+      isGM() ? el('label', { class: 'row' }, apply, 'Take the damage off their hit points') : null,
+      isGM() ? el('label', { class: 'row' }, priv, 'Secret (only I see the results)') : null,
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeLayer }), el('button', { class: 'primary', text: '🎲 Roll', onclick: () => {
+        const chosen = picks.filter(([, cb]) => cb.checked).map(([id]) => id); if (!chosen.length) return toast('Tick at least one', true);
+        request({ type: 'tmpl.saves', mapId: m.id, id: t.id, ids: chosen, ability: ab.value, dc: Number(dc.value), damage: dmg.value.trim(), dtype: dt.value.trim(), half: half.checked, apply: isGM() && apply.checked, private: isGM() && priv.checked });
+        closeLayer(); selectTab('chat'); } }))));
+  }
+  const EFFECT_PRESETS = [['Bless', 10, true, '✨'], ['Bane', 10, true, '💀'], ['Hunter\'s Mark', 600, true, '🎯'], ['Hex', 600, true, '🌀'], ['Haste', 10, true, '⏩'], ['Shield of Faith', 100, true, '🛡'], ['Faerie Fire', 10, true, '🧚'],
+    ['Hold Person', 10, true, '⛓'], ['Shield', 1, false, '🛡'], ['Mage Armor', 4800, false, '🔷'], ['Heroism', 10, true, '💪'], ['Rage', 10, false, '😡'], ['Dodge', 1, false, '💨'], ['Guidance', 10, true, '🙏']];
+  // put an effect with a duration on one or more tokens
+  function openEffectDialog(m, ids, suggest) {
+    ids = (ids || []).filter(id => m.tokens[id]); if (!ids.length) return toast('Select a token or a spell area first', true);
+    const md = layer('✨ Add an effect');
+    const name = el('input', { class: 'grow', placeholder: 'e.g. Bless', value: suggest || '' });
+    const durs = [[0, 'Until removed'], [1, '1 round'], [10, '1 minute (10 rounds)'], [100, '10 minutes'], [600, '1 hour'], [4800, '8 hours']];
+    const dur = el('select', null, ...durs.map(([v, l]) => el('option', { value: v, text: l })), el('option', { value: 'x', text: 'Other…' }));
+    const rounds = el('input', { type: 'number', min: 1, value: 3, style: 'width:64px', class: 'hidden' }); dur.onchange = () => rounds.classList.toggle('hidden', dur.value !== 'x');
+    const mineSheets = Object.values(S.sheets).filter(s => canEditSheet(s));
+    const conc = el('input', { type: 'checkbox' });
+    const src = el('select', null, el('option', { value: '', text: '— nobody —' }), ...mineSheets.map(s => el('option', { value: s.id, text: s.name })));
+    const myPc = mineSheets.find(s => s.kind === 'pc' && s.ownerId === me.id); if (myPc) src.value = myPc.id;
+    let icon = '✨';
+    const pick = ([n, r, c, ic]) => { name.value = n; dur.value = durs.some(d => d[0] === r) ? r : 'x'; rounds.value = r; rounds.classList.toggle('hidden', dur.value !== 'x'); conc.checked = c; icon = ic; };
+    const pre = EFFECT_PRESETS.find(p => p[0].toLowerCase() === String(suggest || '').toLowerCase()); if (pre) pick(pre);
+    md.append(el('div', { class: 'col', style: 'gap:6px' },
+      el('div', { class: 'row', style: 'flex-wrap:wrap;gap:3px' }, ...EFFECT_PRESETS.map(p => el('button', { class: 'small ghost', text: p[3] + ' ' + p[0], onclick: () => pick(p) }))),
+      el('div', { class: 'row' }, el('label', { text: 'Effect' }), name),
+      el('div', { class: 'row' }, el('label', { text: 'Lasts' }), dur, rounds),
+      el('div', { class: 'row' }, el('label', { text: 'From' }), src, el('label', { class: 'row' }, conc, 'Needs concentration')),
+      el('div', { class: 'dim', style: 'font-size:.8rem', text: 'On: ' + ids.map(id => m.tokens[id].name || 'token').join(', ') + '. Rounds count down when the initiative tracker starts a new round. With concentration, it ends by itself if the caster stops concentrating or drops to 0 HP.' }),
+      el('div', { class: 'row' }, el('div', { class: 'grow' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeLayer }), el('button', { class: 'primary', text: '✨ Add', onclick: () => {
+        if (!name.value.trim()) return toast('Name the effect', true);
+        const r = dur.value === 'x' ? Math.max(1, Number(rounds.value) || 1) : Number(dur.value);
+        if (conc.checked && src.value) { const s = S.sheets[src.value]; if (s && s.concentration !== name.value.trim() && canEditSheet(s)) { if (s.concentration) toast(s.name + ' stops concentrating on ' + s.concentration); request({ type: 'sheet.upsert', sheet: Object.assign(N.clone(s), { concentration: name.value.trim() }) }); } }
+        setTimeout(() => request({ type: 'effect.add', mapId: m.id, ids, effect: { name: name.value.trim(), rounds: r, conc: conc.checked && !!src.value, src: src.value || null, icon } }), 120);
+        closeLayer(); } }))));
+  }
+  function openAuraDialog(m, t) {
+    const md = layer('🌟 Aura: ' + (t.name || 'token')); const a = t.aura || { r: 10, color: '#ffd166', name: '' };
+    const r = el('input', { type: 'number', min: 1, max: 300, step: 5, value: a.r, style: 'width:70px' }), c = el('input', { type: 'color', value: a.color }), n = el('input', { placeholder: 'e.g. Aura of Protection', value: a.name || '' });
+    md.append(el('div', { class: 'col', style: 'gap:6px' }, el('div', { class: 'row', style: 'gap:3px' }, ...[5, 10, 15, 30].map(v => el('button', { class: 'small ghost', text: v + ' ft', onclick: () => { r.value = v; } }))),
+      el('div', { class: 'row' }, el('label', { text: 'Reach' }), r, el('span', { text: 'ft from the token' }), c), n,
+      el('div', { class: 'row' }, t.aura ? el('button', { class: 'ghost danger', text: 'Remove aura', onclick: () => { request({ type: 'token.update', mapId: m.id, id: t.id, patch: { aura: null } }); closeLayer(); } }) : null, el('div', { class: 'grow' }),
+        el('button', { class: 'primary', text: 'Save', onclick: () => { request({ type: 'token.update', mapId: m.id, id: t.id, patch: { aura: { r: Number(r.value), color: c.value, name: n.value.trim() } } }); closeLayer(); } }))));
+  }
+  function openHeightDialog(m, t) {
+    const md = layer('🪽 Height: ' + (t.name || 'token'));
+    const h = el('input', { type: 'number', step: 5, value: t.elev || 0, style: 'width:90px' });
+    md.append(el('p', { class: 'dim', text: 'How high the token is flying (or how deep, below 0). Distances for attacks and reach count the height too.' }),
+      el('div', { class: 'row', style: 'gap:3px;flex-wrap:wrap' }, ...[0, 5, 10, 15, 20, 30, 60].map(v => el('button', { class: 'small ghost', text: v ? v + ' ft' : 'Ground', onclick: () => { h.value = v; } }))),
+      el('div', { class: 'row' }, el('label', { text: 'Height' }), h, el('span', { text: 'ft' }), el('div', { class: 'grow' }), el('button', { class: 'primary', text: 'Save', onclick: () => { request({ type: 'token.update', mapId: m.id, id: t.id, patch: { elev: Number(h.value) || 0 } }); closeLayer(); } })));
+    setTimeout(() => h.select(), 0);
+  }
+  // ================= ENCOUNTER BUILDER =================
+  async function monsterCatalog() {
+    const c = useCore() ? await coreLoad(ED()) : {}; const all = [];
+    for (const d of homebrewDocs()) for (const mo of brewParsed(d).monsters) all.push({ src: d.title, cr: String(mo.cr || '0'), crn: N.crNum(mo.cr), get: () => N.clone(mo), name: mo.name, sub: (mo.ctype || '') + ' · AC ' + mo.ac + ' · ' + mo.hp.max + ' HP' });
+    for (const it of (c.monsters || [])) { const cr = it.data.challenge_rating; const crs = cr === 0.125 ? '1/8' : cr === 0.25 ? '1/4' : cr === 0.5 ? '1/2' : String(cr); all.push({ src: 'Core rules', cr: crs, crn: N.crNum(crs), get: () => N.fromSRDMonster(it.data), name: it.name, sub: (it.data.size || '') + ' ' + (it.data.type || '') }); }
+    for (const s of Object.values(S.sheets)) if (s.kind === 'monster' && !s.ownerId) all.push({ src: 'In this game', cr: s.cr || '0', crn: N.crNum(s.cr), get: () => Object.assign(N.clone(s), { id: undefined }), name: s.name.replace(/ #\d+$/, ''), sub: 'AC ' + s.ac + ' · ' + s.hp.max + ' HP' });
+    const seen = new Set(); return all.filter(x => { const k = x.src + '|' + x.name; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  async function openEncounterBuilder() {
+    if (!isGM()) return;
+    const md = modal('⚔ Encounter builder', true); const E = ED();
+    const party = Object.values(S.sheets).filter(s => s.kind === 'pc' && s.ownerId && s.ownerId !== S.gmId);
+    const inParty = new Map(party.map(s => [s.id, true]));
+    const extra = { n: 0, lv: 1 }; // "pretend" characters (if not everyone has a sheet yet)
+    const picks = LS.get('tf-enc-' + S.id, []); // [{name, cr, src, n}]
+    const all = await monsterCatalog();
+    const left = el('div', { class: 'col', style: 'gap:6px;min-width:0' }), right = el('div', { class: 'col', style: 'gap:6px;min-width:0' });
+    const q = el('input', { placeholder: 'Find a monster…', class: 'grow' }); const crMax = el('input', { type: 'number', value: 30, min: 0, max: 30, style: 'width:56px', title: 'Highest CR' });
+    const list = el('div', { class: 'col', style: 'gap:3px;max-height:46vh;overflow:auto' });
+    const meter = el('div', { class: 'enc-meter' }); const chosen = el('div', { class: 'col', style: 'gap:3px' });
+    const save = () => LS.set('tf-enc-' + S.id, picks);
+    const levels = () => party.filter(s => inParty.get(s.id)).map(s => s.level).concat(Array(extra.n).fill(extra.lv));
+    const drawList = () => { list.textContent = ''; const t = q.value.trim().toLowerCase(); let n = 0;
+      for (const x of all.slice().sort((a, b) => a.crn - b.crn || a.name.localeCompare(b.name))) { if (t && !x.name.toLowerCase().includes(t)) continue; if (x.crn > Number(crMax.value)) continue; if (n++ > 200) break;
+        list.append(el('div', { class: 'item', style: 'padding:4px 6px' }, el('div', { class: 'grow' }, el('b', { text: x.name }), el('div', { class: 'dim', style: 'font-size:.74rem', text: 'CR ' + x.cr + ' · ' + N.crXP(x.cr) + ' XP · ' + x.sub + ' · ' + x.src })),
+          el('button', { class: 'small primary', text: '+', title: 'Add to the fight', onclick: () => { const ex = picks.find(p => p.name === x.name && p.src === x.src); if (ex) ex.n++; else picks.push({ name: x.name, cr: x.cr, src: x.src, n: 1 }); save(); drawRight(); } }))); }
+      if (!list.children.length) list.append(el('div', { class: 'dim', text: all.length ? 'Nothing matches.' : 'No monsters yet: download the core rules in the Books tab, or import homebrew.' })); };
+    const drawRight = () => {
+      right.textContent = '';
+      const lv = levels(); const crs = picks.flatMap(p => Array(p.n).fill(p.cr)); const d = N.encounterDifficulty(lv, crs, E);
+      right.append(el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'The party' }),
+        ...party.map(s => el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: inParty.get(s.id), onchange: e => { inParty.set(s.id, e.target.checked); drawRight(); } }), s.name, el('span', { class: 'dim', text: 'level ' + s.level }))),
+        el('div', { class: 'row', style: 'font-size:.85rem' }, el('span', { class: 'dim', text: party.length ? 'Plus' : 'Characters:' }), el('input', { type: 'number', min: 0, max: 12, value: extra.n, style: 'width:48px', onchange: e => { extra.n = Math.max(0, Number(e.target.value) || 0); drawRight(); } }),
+          el('span', { class: 'dim', text: 'more at level' }), el('input', { type: 'number', min: 1, max: 20, value: extra.lv, style: 'width:48px', onchange: e => { extra.lv = Math.max(1, Math.min(20, Number(e.target.value) || 1)); drawRight(); } }))));
+      const th = Object.entries(d.thresholds); const maxT = th[th.length - 1][1] || 1;
+      const order = E === '2014' ? ['Trivial', 'Easy', 'Medium', 'Hard', 'Deadly'] : ['Under low', 'Low', 'Moderate', 'High', 'Over high'];
+      const colr = { Trivial: '#8a8a8a', Easy: '#5fd068', Medium: '#ffd166', Hard: '#ff9f1c', Deadly: '#ff4d4d', 'Under low': '#8a8a8a', Low: '#5fd068', Moderate: '#ffd166', High: '#ff9f1c', 'Over high': '#ff4d4d' }[d.rating];
+      right.append(el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'How hard (' + (E === '2014' ? '2014 rules' : '2024 rules') + ')' }),
+        el('div', { class: 'enc-rating', style: 'color:' + colr, text: lv.length ? d.rating : 'Add the party' }),
+        el('div', { class: 'enc-bar' }, el('i', { style: 'width:' + Math.min(100, d.adjusted / maxT * 100) + '%;background:' + colr }), ...th.map(([k, v]) => el('span', { class: 'enc-tick', style: 'left:' + Math.min(100, v / maxT * 100) + '%', title: k + ': ' + v + ' XP' }))),
+        el('div', { class: 'dim', style: 'font-size:.78rem', text: d.xp + ' XP' + (E === '2014' ? ' × ' + d.mult + ' for ' + crs.length + ' monster' + (crs.length === 1 ? '' : 's') + ' = ' + d.adjusted : '') + ' · ' + th.map(([k, v]) => k + ' ' + v).join(' · ') })));
+      chosen.textContent = '';
+      for (const p of picks) chosen.append(el('div', { class: 'row item', style: 'padding:3px 6px' }, el('b', { class: 'grow', text: p.name }), el('span', { class: 'dim', style: 'font-size:.75rem', text: 'CR ' + p.cr }),
+        el('button', { class: 'small ghost', text: '−', onclick: () => { p.n--; if (p.n <= 0) picks.splice(picks.indexOf(p), 1); save(); drawRight(); } }), el('b', { text: '×' + p.n }), el('button', { class: 'small ghost', text: '+', onclick: () => { p.n++; save(); drawRight(); } })));
+      right.append(el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Monsters in this fight' }), picks.length ? chosen : el('div', { class: 'dim', text: 'Add monsters from the list.' }),
+        el('div', { class: 'row', style: 'flex-wrap:wrap' }, picks.length ? el('button', { class: 'small ghost', text: 'Clear', onclick: () => { picks.length = 0; save(); drawRight(); } }) : null, el('div', { class: 'grow' }),
+          el('label', { class: 'row', style: 'font-size:.8rem' }, el('input', { type: 'checkbox', id: 'encHidden' }), 'Place hidden'),
+          picks.length && activeMap() ? el('button', { class: 'pink', text: '⚔ Add & place them all', onclick: () => placeEncounter(picks, $('#encHidden').checked, all) }) : null)));
+    };
+    [q, crMax].forEach(x => x.addEventListener('input', drawList));
+    left.append(el('div', { class: 'row' }, q, el('label', { text: 'CR ≤' }), crMax), list);
+    md.append(el('div', { class: 'enc' }, left, right)); drawList(); drawRight();
+  }
+  function placeEncounter(picks, hidden, all) {
+    let n = 0;
+    for (const p of picks) { const src = all.find(x => x.name === p.name && x.src === p.src); if (!src) continue;
+      for (let i = 0; i < p.n; i++) { const sh = src.get(); sh.id = N.uid(); sh.ownerId = null; sh.kind = 'monster'; sh.name = p.n > 1 ? p.name + ' ' + (i + 1) : p.name; request({ type: 'sheet.upsert', sheet: sh });
+        const id = sh.id; setTimeout(() => placeToken({ name: sh.name, color: '#b33a3a', sheetId: id, size: sizeSquares(sh.size), img: sh.portrait || '', hidden }), 80 + n * 30); n++; } }
+    closeModal(); toast('Placed ' + n + ' monster' + (n === 1 ? '' : 's') + (hidden ? ' (hidden: show them from the token menu)' : ''));
+  }
+  // ================= LOOT & XP =================
+  function openRewards() {
+    if (!isGM()) return;
+    const md = modal('🎁 Loot & XP', true);
+    const party = Object.values(S.sheets).filter(s => s.kind === 'pc' && s.ownerId);
+    if (!party.length) { md.append(el('p', { class: 'dim', text: 'No player characters yet.' })); return; }
+    const who = new Map(party.map(s => [s.id, el('input', { type: 'checkbox', checked: true })]));
+    const m = activeMap();
+    const beaten = m ? Object.values(m.tokens).map(t => t.sheetId && S.sheets[t.sheetId]).filter(s => s && !s.ownerId && s.kind === 'monster' && (s.hp.cur <= 0 || s.dead)) : [];
+    const beatenXP = beaten.reduce((a, s) => a + N.crXP(s.cr), 0);
+    const xp = el('input', { type: 'number', min: 0, value: beatenXP || 0, style: 'width:90px' }); const split = el('select', null, el('option', { value: '1', text: 'shared between them' }), el('option', { value: '0', text: 'each' }));
+    const coins = {}; for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) coins[k] = el('input', { type: 'number', min: 0, value: 0, style: 'width:70px', title: k });
+    const csplit = el('select', null, el('option', { value: '1', text: 'shared between them' }), el('option', { value: '0', text: 'each' }));
+    const items = el('div', { class: 'col', style: 'gap:4px' }); const reason = el('input', { class: 'grow', placeholder: 'What for? e.g. Cleared the goblin cave' });
+    const addItem = (nm) => { const row = el('div', { class: 'row loot-item' }, el('input', { class: 'grow', placeholder: 'Item, e.g. Potion of Healing', value: nm || '' }), el('input', { type: 'number', min: 1, value: 1, style: 'width:56px', title: 'How many' }),
+      el('select', null, ...party.map(s => el('option', { value: s.id, text: '→ ' + s.name }))), el('button', { class: 'small ghost', text: '✕', onclick: () => row.remove() })); items.append(row); };
+    addItem();
+    md.append(el('div', { class: 'col', style: 'gap:8px' },
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Who gets it' }), el('div', { class: 'row', style: 'flex-wrap:wrap' }, ...party.map(s => el('label', { class: 'row' }, who.get(s.id), s.name)))),
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Experience' }), el('div', { class: 'row', style: 'flex-wrap:wrap' }, xp, el('span', { text: 'XP' }), split,
+        beatenXP ? el('button', { class: 'small ghost', text: '⚔ ' + beatenXP + ' XP from ' + beaten.length + ' defeated on this map', onclick: () => { xp.value = beatenXP; } }) : null)),
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Money' }), el('div', { class: 'row', style: 'flex-wrap:wrap' }, ...Object.entries(coins).flatMap(([k, i]) => [i, el('span', { class: 'dim', text: k })]), csplit)),
+      el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Items' }), items, el('button', { class: 'small', text: '+ Another item', onclick: () => addItem() })),
+      el('div', { class: 'row' }, reason),
+      el('div', { class: 'row' }, el('div', { class: 'grow dim', style: 'font-size:.78rem', text: 'Goes straight onto their sheets, and the chat shows who got what.' }), el('button', { class: 'ghost', text: 'Cancel', onclick: closeModal }),
+        el('button', { class: 'pink', text: '🎁 Give', onclick: () => {
+          const to = party.filter(s => who.get(s.id).checked).map(s => s.id); if (!to.length) return toast('Tick who gets it', true);
+          const its = [...items.querySelectorAll('.loot-item')].map(r => { const [n, q] = r.querySelectorAll('input'); return { name: n.value.trim(), qty: Number(q.value) || 1, to: r.querySelector('select').value }; }).filter(x => x.name);
+          const c = {}; for (const k in coins) c[k] = Number(coins[k].value) || 0;
+          if (Number(csplit.value)) { /* shared money is split by the DM's app */ }
+          request({ type: 'award', to, xp: Number(xp.value) || 0, split: !!Number(split.value), coins: c, coinSplit: !!Number(csplit.value), items: its, reason: reason.value.trim() }); closeModal(); } }))));
+  }
+  // ================= AUTOMATIC BACKUPS =================
+  // Saves a copy of the DM's game into a folder you pick, every 10 minutes while it changes and when you leave.
+  // Uses the browser's folder access where it exists (the Windows/Linux apps, Brave, Chrome, Edge); elsewhere it reminds you to download a copy.
+  const BK = { dir: null, last: 0, lastSaved: null, timer: null };
+  const canFolder = () => typeof window.showDirectoryPicker === 'function';
+  function handleDB() { return new Promise((res, rej) => { const r = indexedDB.open('tf-handles', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+  async function handleGet(k) { const db = await handleDB(); return new Promise(res => { const q = db.transaction('h').objectStore('h').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); }
+  async function handlePut(k, v) { const db = await handleDB(); return new Promise(res => { const tx = db.transaction('h', 'readwrite'); if (v === null) tx.objectStore('h').delete(k); else tx.objectStore('h').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res(); }); }
+  async function backupReady(ask) {
+    if (!canFolder()) return false; if (!BK.dir) BK.dir = await handleGet('backups'); if (!BK.dir) return false;
+    try { let p = await BK.dir.queryPermission({ mode: 'readwrite' }); if (p !== 'granted' && ask) p = await BK.dir.requestPermission({ mode: 'readwrite' }); return p === 'granted'; } catch (e) { return false; }
+  }
+  async function backupNow(why) {
+    if (role !== 'host' || !S || !(await backupReady(false))) return false;
+    try {
+      const safe = S.name.replace(/[^\w \-]+/g, '').trim().slice(0, 40) || 'game';
+      const sub = await BK.dir.getDirectoryHandle(safe + ' (' + S.id + ')', { create: true });
+      const d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+      const fh = await sub.getFileHandle(safe + ' ' + stamp + '.json', { create: true }); const w = await fh.createWritable(); await w.write(JSON.stringify(S)); await w.close();
+      const names = []; for await (const [n, h] of sub.entries()) if (h.kind === 'file' && /\.json$/.test(n)) names.push(n);
+      names.sort(); for (const n of names.slice(0, Math.max(0, names.length - 20))) await sub.removeEntry(n).catch(() => { }); // keep the newest 20
+      BK.last = S.updatedAt || Date.now(); BK.lastSaved = Date.now(); if (why === 'manual') toast('Backup saved'); return true;
+    } catch (e) { if (why === 'manual') toast('Backup failed: ' + e.message, true); return false; }
+  }
+  function startBackups() {
+    clearInterval(BK.timer);
+    BK.timer = setInterval(async () => { if (role !== 'host' || !S) return;
+      if ((S.updatedAt || 0) > BK.last && await backupReady(false)) await backupNow('auto');
+      else if (!canFolder() && LS.get('tf-backup-remind', true) && Date.now() - (LS.get('tf-backup-at-' + S.id, 0)) > 3 * 3600e3 && (S.updatedAt || 0) > LS.get('tf-backup-at-' + S.id, 0)) {
+        LS.set('tf-backup-at-' + S.id, Date.now()); const m = modal('💾 Time for a backup?'); m.append(el('p', { text: 'Keep a copy of "' + S.name + '" somewhere safe, in case something happens to this computer.' }),
+          el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'Don\'t remind me', onclick: () => { LS.set('tf-backup-remind', false); closeModal(); } }), el('div', { class: 'grow' }), el('button', { class: 'primary', text: '⬇ Download a backup', onclick: () => { downloadJSON(S, 'table-forge-' + S.name.replace(/[^\w-]+/g, '_') + '.json'); closeModal(); } })));
+      } }, 10 * 60e3);
+    setTimeout(async () => { if (role === 'host' && canFolder() && await handleGet('backups') && !(await backupReady(false))) toastAction('Automatic backups are paused until you allow the folder again', 'Allow', async () => { if (await backupReady(true)) { toast('Backups on'); backupNow('auto'); } }); }, 2500);
+  }
+  function toastAction(text, label, fn) { const t = el('div', { class: 'toast act' }, el('span', { text }), el('button', { class: 'small primary', text: label, onclick: () => { t.remove(); fn(); } }), el('button', { class: 'small ghost', text: '✕', onclick: () => t.remove() })); ($('#toast') || document.body).append(t); setTimeout(() => t.remove(), 20000); }
+  function openBackups() {
+    const m = modal('💾 Backups');
+    const draw = async () => {
+      m.querySelectorAll('.bk-body').forEach(x => x.remove()); const b = el('div', { class: 'bk-body col', style: 'gap:8px' }); m.append(b);
+      b.append(el('button', { class: 'primary', text: '⬇ Download a backup now', onclick: () => { saveNow(); downloadJSON(S, 'table-forge-' + S.name.replace(/[^\w-]+/g, '_') + '.json'); } }));
+      if (!canFolder()) { b.append(el('p', { class: 'dim', text: 'Automatic backups to a folder aren\'t possible here (this needs the Windows or Linux app, or Brave/Chrome/Edge). Instead you\'ll get a reminder to download a copy every few hours of play.' }),
+        el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: LS.get('tf-backup-remind', true), onchange: e => LS.set('tf-backup-remind', e.target.checked) }), 'Remind me')); return; }
+      const dir = await handleGet('backups'); const ok = dir && await backupReady(false);
+      b.append(el('div', { class: 'tm-sec' }, el('div', { class: 'tm-h', text: 'Automatic backups' }),
+        el('div', { text: dir ? (ok ? '✓ On · saving to the folder "' + dir.name + '"' : '⏸ Paused · allow the folder "' + dir.name + '" again') : 'Off' }),
+        el('div', { class: 'dim', style: 'font-size:.8rem', text: 'Every 10 minutes while the game changes, and when you leave it, a copy goes into that folder (one sub-folder per game, newest 20 kept). Put the folder in OneDrive, Google Drive or Dropbox and your games are safe even if this computer isn\'t.' }),
+        el('div', { class: 'row', style: 'flex-wrap:wrap' },
+          el('button', { class: dir ? 'small' : 'small pink', text: dir ? '📁 Change folder' : '📁 Pick a folder and turn on', onclick: async () => { try { const h = await window.showDirectoryPicker({ id: 'tf-backups', mode: 'readwrite' }); await handlePut('backups', h); BK.dir = h; await backupNow('manual'); draw(); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); } } }),
+          dir && !ok ? el('button', { class: 'small primary', text: 'Allow again', onclick: async () => { if (await backupReady(true)) { await backupNow('manual'); } draw(); } }) : null,
+          ok ? el('button', { class: 'small', text: '💾 Back up now', onclick: async () => { await backupNow('manual'); draw(); } }) : null,
+          dir ? el('button', { class: 'small ghost danger', text: 'Turn off', onclick: async () => { await handlePut('backups', null); BK.dir = null; draw(); } }) : null),
+        BK.lastSaved ? el('div', { class: 'dim', style: 'font-size:.78rem', text: 'Last backup: ' + new Date(BK.lastSaved).toLocaleTimeString() }) : null));
+    };
+    draw();
+  }
   // ================= CONNECTION WINDOW (click the status dot at the top) =================
   // check what this network allows: direct connections (STUN) and relayed ones (TURN)
   async function testNetwork(out) {
@@ -5324,6 +5901,8 @@ window.peerReady = new Promise(function (resolve) {
       ...SIZE_PRESETS.map(([v, l]) => el('button', { class: 'small' + (t.size === v ? ' primary' : ' ghost'), text: l, title: v + ' square' + (v === 1 ? '' : 's') + ' wide', onclick: () => setTokenSize(t, v) })),
       ...(sh ? [el('span', { class: 'dim', text: 'Moving' }), ...N.MOVE_MODES.filter(([k]) => k === 'walk' || (sh.speeds && sh.speeds[k] > 0) || (t.move || 'walk') === k).map(([k, l, ic]) => el('button', { class: 'small' + ((t.move || 'walk') === k ? ' primary' : ' ghost'), text: ic + ' ' + N.speedOf(sh, ED(), k, t.conds), title: l + ' speed (ft)', onclick: () => request({ type: 'token.update', mapId: m.id, id: t.id, patch: { move: k } }) })),
         el('button', { class: 'small ghost', text: '🏃…', title: 'Change speeds, Haste, Slow, swimming, climbing…', onclick: () => openSpeed(sh.id, { mapId: m.id, id: t.id }) })] : []),
+      ...(t.effects || []).map(ef => el('button', { class: 'small fx-chip' + (ef.conc ? ' conc' : ''), title: 'End ' + ef.name, text: (ef.icon || '✨') + ' ' + ef.name + (ef.rounds ? ' ' + ef.left : '') + ' ✕', onclick: () => request({ type: 'effect.remove', mapId: m.id, id: t.id, effectId: ef.id }) })),
+      t.elev ? el('span', { class: 'badge b-vis', text: (t.elev > 0 ? '↑' : '↓') + Math.abs(t.elev) + ' ft' }) : null,
       el('button', { class: 'small ghost', text: '✕', title: 'Deselect', onclick: () => { selected = null; draw(); renderTokenHud(); } }));
   }
   function openTokenSize(t) {
@@ -5826,6 +6405,7 @@ window.peerReady = new Promise(function (resolve) {
   let fogDraft = null, wallDraft = null;
   function toolPanel() {
     let p = $('#toolopts'); if (p) p.remove();
+    if (tool === 'draw' || tool === 'aoe') return extraToolPanel();
     if (!isGM() || (tool !== 'fog' && tool !== 'walls')) return;
     const m = activeMap(); if (!m) return;
     const save = () => { LS.set('tf-fog-opts', fogOpts); LS.set('tf-wall-opts', wallOpts); toolPanel(); draw(); };

@@ -152,4 +152,45 @@ t('speed: fly/swim/climb, Haste and Slow, bonuses, conditions and the token\'s m
   assert.strictEqual(T.tokenSpeed(g, tok), 30); run({ type: 'token.update', mapId: mid, id: tid, patch: { move: 'fly' } }, pl); assert.strictEqual(T.tokenSpeed(g, tok), 50);
   run({ type: 'token.update', mapId: mid, id: tid, patch: { move: 'teleport' } }, pl); assert.strictEqual(tok.move, 'walk');
 });
+t('spell areas, saves, effects that count down, concentration, awards, whispers, drawings, encounter maths, elevation', () => {
+  const g = T.upgrade(T.newCampaign('t', 'dm', 'DM')); g.edition = '2014'; g.players.p = { id: 'p', name: 'Pia' }; g.players.q = { id: 'q', name: 'Quinn' }; const gm = { id: 'dm', isGM: true }, pl = { id: 'p' };
+  const run = (r, who) => { const o = T.handleRequest(g, r, who || gm); if (!o.error) o.ops.forEach(x => T.apply(g, x)); return o; };
+  run({ type: 'map.add', name: 'm', w: 1400, h: 1400, grid: 70 }); const mid = g.activeMapId; const M = () => g.maps[mid];
+  const mk = (name, kind, owner, x, y, dex) => { const s = T.blankSheet(owner, kind); s.name = name; s.hp = { max: 30, cur: 30, temp: 0 }; s.abil.DEX.score = dex || 10; run({ type: 'sheet.upsert', sheet: s }, owner === 'p' ? pl : gm); const sid = Object.values(g.sheets).find(x => x.name === name).id; run({ type: 'token.add', mapId: mid, token: { name, sheetId: sid, x, y } }, owner === 'p' ? pl : gm); return sid; };
+  const cleric = mk('Cleric', 'pc', 'p', 0, 0); mk('Gob A', 'monster', null, 700, 700); mk('Gob B', 'monster', null, 770, 700); mk('Far Gob', 'monster', null, 1300, 0);
+  // a 20 ft radius fireball centred between the goblins hits both, not the far one
+  run({ type: 'tmpl.set', mapId: mid, t: { shape: 'circle', x: 770, y: 735, size: 20, label: 'Fireball' } }); const tid = Object.keys(M().tmpls)[0];
+  const hits = T.templateHits(M(), M().tmpls[tid]).map(id => M().tokens[id].name).sort(); assert.deepStrictEqual(hits, ['Gob A', 'Gob B']);
+  // cone pointing right from the cleric reaches 15 ft (3 squares)
+  const cone = T.handleRequest(g, { type: 'tmpl.set', mapId: mid, t: { shape: 'cone', x: 70, y: 35, size: 15, angle: 0 } }, pl).ops[0].t; assert.strictEqual(cone.ownerId, 'p');
+  const sv = run({ type: 'tmpl.saves', mapId: mid, id: tid, ability: 'DEX', dc: 30, damage: '8d6', dtype: 'fire', apply: true });
+  const msg = sv.ops.find(o => o.type === 'chat').msg.text; assert.ok(/Gob A/.test(msg) && /fails/.test(msg)); assert.ok(Object.values(g.sheets).filter(s => /Gob [AB]/.test(s.name)).every(s => s.hp.cur < 30));
+  assert.ok(T.handleRequest(g, { type: 'tmpl.delete', mapId: mid, id: tid }, pl).ops.length === 0); // not the player's
+  // Bless from the cleric, concentrating, 2 rounds
+  const ctok = Object.values(M().tokens).find(t => t.name === 'Cleric').id;
+  run({ type: 'effect.add', mapId: mid, ids: [ctok], effect: { name: 'Bless', rounds: 2, conc: true, src: cleric } }, pl);
+  assert.strictEqual(M().tokens[ctok].effects[0].left, 2);
+  run({ type: 'init.set', init: { list: [{ name: 'Cleric', value: 10 }], turn: 0 }, newRound: true }); assert.strictEqual(M().tokens[ctok].effects[0].left, 1);
+  // the cleric stops concentrating: Bless ends
+  const c = JSON.parse(JSON.stringify(g.sheets[cleric])); c.concentration = 'Bless'; run({ type: 'sheet.upsert', sheet: c }, pl);
+  c.concentration = ''; const end = run({ type: 'sheet.upsert', sheet: c }, pl); assert.strictEqual(M().tokens[ctok].effects.length, 0); assert.ok(end.ops.some(o => o.type === 'chat' && /stopped concentrating/.test(o.msg.text)));
+  // an effect running out by itself
+  run({ type: 'effect.add', mapId: mid, ids: [ctok], effect: { name: 'Shield', rounds: 1 } }); const r2 = run({ type: 'init.set', init: { list: [{ name: 'Cleric', value: 10 }], turn: 0 }, newRound: true });
+  assert.strictEqual(M().tokens[ctok].effects.length, 0); assert.ok(r2.ops.some(o => o.type === 'chat' && /Ended: Shield/.test(o.msg.text)));
+  // awards
+  run({ type: 'award', to: [cleric], xp: 300, coins: { gp: 50 }, items: [{ name: 'Potion of Healing', qty: 2 }], reason: 'Goblin cave' });
+  assert.strictEqual(g.sheets[cleric].xp, 300); assert.strictEqual(g.sheets[cleric].coins.gp, 50); assert.ok(g.sheets[cleric].inventory.some(i => i.name === 'Potion of Healing' && i.qty === 2));
+  // whispers reach only the sender, the target and the DM
+  const w = T.handleRequest(g, { type: 'chat', text: '/w quinn meet me by the well' }, pl).ops[0].msg; assert.deepStrictEqual(w.to.sort(), ['dm', 'p', 'q']); assert.strictEqual(w.text, 'meet me by the well');
+  assert.ok(T.handleRequest(g, { type: 'chat', text: '/w nobody hi' }, pl).error);
+  // drawings: DM-only ones never reach players
+  run({ type: 'draw.add', mapId: mid, d: { kind: 'line', pts: [[0, 0], [100, 100]], gmOnly: true } }); run({ type: 'draw.add', mapId: mid, d: { kind: 'pen', pts: [[5, 5], [6, 6]] } }, pl);
+  assert.strictEqual(T.viewFor(g, 'p').maps[mid].drawings.length, 1); assert.strictEqual(M().drawings.length, 2);
+  assert.strictEqual(T.handleRequest(g, { type: 'draw.delete', mapId: mid, all: true }, pl).ops[0].ids.length, 1);
+  // encounter maths (2014: 4 level-3 PCs vs 4 goblins at CR 1/4 = 200 XP x2 = 400: Easy is 300, Medium 600)
+  const e14 = T.encounterDifficulty([3, 3, 3, 3], ['1/4', '1/4', '1/4', '1/4'], '2014'); assert.strictEqual(e14.adjusted, 400); assert.strictEqual(e14.rating, 'Easy');
+  const e24 = T.encounterDifficulty([5, 5, 5, 5], ['8'], '2024'); assert.strictEqual(e24.xp, 3900); assert.strictEqual(e24.rating, 'High'); assert.strictEqual(T.encounterDifficulty([5, 5, 5, 5], ['5', '2'], '2024').rating, 'Moderate');
+  // flying: 30 ft up counts as 30 ft away
+  const a = { x: 0, y: 0, size: 1, elev: 30 }, b = { x: 70, y: 0, size: 1, elev: 0 }; assert.strictEqual(T.tokenDistance(M(), a, b), 30);
+});
 console.log(n + ' tests passed');

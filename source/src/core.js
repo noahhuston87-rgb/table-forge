@@ -242,7 +242,7 @@
     if (!state.journal.entries) state.journal.entries = {};
     if (!state.homebrew) state.homebrew = {};
     if (!state.playerMaps) state.playerMaps = {};
-    for (const id in state.maps) { const m = state.maps[id]; if (!m.fog) m.fog = blankFog(); if (!m.walls) m.walls = []; }
+    for (const id in state.maps) { const m = state.maps[id]; if (!m.fog) m.fog = blankFog(); if (!m.walls) m.walls = []; if (!m.drawings) m.drawings = []; if (!m.tmpls) m.tmpls = {}; }
     if (!state.settings) state.settings = { coreBooks: true };
     if (!state.audio) state.audio = { tracks: {}, music: { playing: false, track: null, startedAt: 0, offset: 0, loop: true, volume: 0.6 } };
     if (!state.audio.tracks) state.audio.tracks = {};
@@ -276,6 +276,10 @@
       case 'token.add': if (state.maps[op.mapId]) state.maps[op.mapId].tokens[op.token.id] = op.token; break;
       case 'token.update': { const m = state.maps[op.mapId]; if (m && m.tokens[op.id]) Object.assign(m.tokens[op.id], op.patch); break; }
       case 'token.delete': { const m = state.maps[op.mapId]; if (m) delete m.tokens[op.id]; break; }
+      case 'draw.add': { const m = state.maps[op.mapId]; if (m) { if (!m.drawings) m.drawings = []; m.drawings.push(op.d); if (m.drawings.length > 1500) m.drawings.splice(0, m.drawings.length - 1500); } break; }
+      case 'draw.delete': { const m = state.maps[op.mapId]; if (m && m.drawings) m.drawings = m.drawings.filter(d => !op.ids.includes(d.id)); break; }
+      case 'tmpl.set': { const m = state.maps[op.mapId]; if (m) { if (!m.tmpls) m.tmpls = {}; m.tmpls[op.t.id] = op.t; } break; }
+      case 'tmpl.delete': { const m = state.maps[op.mapId]; if (m && m.tmpls) delete m.tmpls[op.id]; break; }
       case 'sheet.upsert': state.sheets[op.sheet.id] = op.sheet; break;
       case 'sheet.delete': delete state.sheets[op.id]; for (const mid in state.maps) for (const tid in state.maps[mid].tokens) if (state.maps[mid].tokens[tid].sheetId === op.id) state.maps[mid].tokens[tid].sheetId = null; break;
       case 'init.set': state.init = op.init; break;
@@ -294,6 +298,63 @@
     return state;
   }
 
+  // ================= MAP EXTRAS: drawings, spell areas, effects, awards, encounters =================
+  const DRAW_KINDS = ['pen', 'line', 'arrow', 'rect', 'circle', 'text'];
+  function cleanDrawing(d, sender, isGM) {
+    const pts = (Array.isArray(d.pts) ? d.pts : []).slice(0, 4000).map(p => [Math.round(clamp(p[0], -100000, 100000) * 10) / 10, Math.round(clamp(p[1], -100000, 100000) * 10) / 10]);
+    if (!pts.length) return null;
+    return { id: str(d.id || uid(), 20), kind: DRAW_KINDS.includes(d.kind) ? d.kind : 'pen', pts, color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ff3344', w: clamp(d.w || 4, 1, 60),
+      fill: !!d.fill, text: str(d.text, 200), size: clamp(d.size || 28, 8, 200), gmOnly: isGM ? !!d.gmOnly : false, ownerId: sender.id };
+  }
+  const TMPL_SHAPES = ['circle', 'cone', 'line', 'cube'];
+  function cleanTemplate(t, sender) {
+    return { id: str(t.id || uid(), 20), shape: TMPL_SHAPES.includes(t.shape) ? t.shape : 'circle', x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000),
+      size: clamp(t.size || 20, 5, 1000), width: clamp(t.width || 5, 5, 200), angle: Number(t.angle) || 0, color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#ff7a1a',
+      label: str(t.label, 60), ownerId: t.ownerId || sender.id };
+  }
+  // is a map point inside a spell area?
+  function pointInTemplate(m, t, x, y) {
+    const R = t.size * m.grid.size / sqFt(m), dx = x - t.x, dy = y - t.y;
+    if (t.shape === 'circle') return dx * dx + dy * dy <= R * R;
+    if (t.shape === 'cube') return x >= t.x && x <= t.x + R && y >= t.y && y <= t.y + R;
+    const ux = Math.cos(t.angle), uy = Math.sin(t.angle); const along = dx * ux + dy * uy, across = -dx * uy + dy * ux;
+    if (t.shape === 'line') return along >= 0 && along <= R && Math.abs(across) <= t.width * m.grid.size / sqFt(m) / 2;
+    if (t.shape === 'cone') return along >= 0 && along <= R && Math.abs(across) <= along / 2 + 0.01; // 5e cone: as wide as it is long
+    return false;
+  }
+  // which tokens a spell area touches (a token counts if its centre, or most of its square, is inside)
+  function templateHits(m, t) {
+    const out = [];
+    for (const tk of Object.values(m.tokens)) {
+      const s = tk.size * m.grid.size, cx = tk.x + s / 2, cy = tk.y + s / 2, rad = s / 2 * 0.7;
+      if ([[cx, cy], [cx - rad, cy - rad], [cx + rad, cy - rad], [cx - rad, cy + rad], [cx + rad, cy + rad]].some(([x, y]) => pointInTemplate(m, t, x, y))) out.push(tk.id);
+    }
+    return out;
+  }
+  function cleanEffect(e) { return { id: str(e.id || uid(), 20), name: str(e.name || 'Effect', 40), left: clamp(e.left === undefined ? e.rounds : e.left, 0, 9999), rounds: clamp(e.rounds, 0, 9999), conc: !!e.conc, src: e.src ? str(e.src, 20) : null, icon: str(e.icon || '✨', 4) }; }
+  const CR_XP = { '0': 10, '1/8': 25, '1/4': 50, '1/2': 100, '1': 200, '2': 450, '3': 700, '4': 1100, '5': 1800, '6': 2300, '7': 2900, '8': 3900, '9': 5000, '10': 5900, '11': 7200, '12': 8400, '13': 10000, '14': 11500, '15': 13000, '16': 15000, '17': 18000, '18': 20000, '19': 22000, '20': 25000, '21': 33000, '22': 41000, '23': 50000, '24': 62000, '25': 75000, '26': 90000, '27': 105000, '28': 120000, '29': 135000, '30': 155000 };
+  const crXP = cr => CR_XP[String(cr || '').trim().replace(/^0\.125$/, '1/8').replace(/^0\.25$/, '1/4').replace(/^0\.5$/, '1/2')] || 0;
+  // XP thresholds per character: 2014 (easy, medium, hard, deadly), 2024 budget (low, moderate, high)
+  const XP_2014 = [[25, 50, 75, 100], [50, 100, 150, 200], [75, 150, 225, 400], [125, 250, 375, 500], [250, 500, 750, 1100], [300, 600, 900, 1400], [350, 750, 1100, 1700], [450, 900, 1400, 2100], [550, 1100, 1600, 2400], [600, 1200, 1900, 2800],
+    [800, 1600, 2400, 3600], [1000, 2000, 3000, 4500], [1100, 2200, 3400, 5100], [1250, 2500, 3800, 5700], [1400, 2800, 4300, 6400], [1600, 3200, 4800, 7200], [2000, 3900, 5900, 8800], [2100, 4200, 6300, 9500], [2400, 4900, 7300, 10900], [2800, 5700, 8500, 12700]];
+  const XP_2024 = [[50, 75, 100], [100, 150, 200], [150, 225, 400], [250, 375, 500], [500, 750, 1100], [600, 1000, 1400], [750, 1300, 1700], [1000, 1700, 2100], [1300, 2000, 2600], [1600, 2300, 3100],
+    [1900, 2900, 4100], [2200, 3700, 4700], [2600, 4200, 5400], [2900, 4900, 6200], [3300, 5400, 7800], [3800, 6100, 9800], [4500, 7200, 11700], [5000, 8700, 14200], [5500, 10700, 17200], [6400, 13200, 22000]];
+  // how hard a fight is: levels = the party's levels, crs = one CR per monster
+  function encounterDifficulty(levels, crs, ed) {
+    const lv = levels.map(l => clamp(l, 1, 20) - 1); const raw = crs.reduce((a, c) => a + crXP(c), 0);
+    if (ed === '2014') {
+      const steps = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5]; const n = crs.length;
+      let i = n <= 1 ? 1 : n === 2 ? 2 : n <= 6 ? 3 : n <= 10 ? 4 : n <= 14 ? 5 : 6;
+      if (levels.length && levels.length < 3) i++; else if (levels.length >= 6) i--; const mult = steps[clamp(i, 0, 7)];
+      const th = [0, 1, 2, 3].map(k => lv.reduce((a, l) => a + XP_2014[l][k], 0)); const adj = Math.round(raw * mult);
+      const names = ['Trivial', 'Easy', 'Medium', 'Hard', 'Deadly']; let r = 0; for (let k = 0; k < 4; k++) if (adj >= th[k]) r = k + 1;
+      return { xp: raw, adjusted: adj, mult, rating: names[r], thresholds: { Easy: th[0], Medium: th[1], Hard: th[2], Deadly: th[3] } };
+    }
+    const th = [0, 1, 2].map(k => lv.reduce((a, l) => a + XP_2024[l][k], 0));
+    const names = ['Under low', 'Low', 'Moderate', 'High', 'Over high']; let r = 0; for (let k = 0; k < 3; k++) if (raw > (k ? th[k - 1] : 0)) r = k + 1;
+    if (raw > th[2]) r = 4; if (raw === 0) r = 0;
+    return { xp: raw, adjusted: raw, mult: 1, rating: names[r], thresholds: { Low: th[0], Moderate: th[1], High: th[2] } };
+  }
   // conditions a token can show (key, label, badge): the 5e conditions plus common markers
   const CONDITIONS = [['blinded', 'Blinded', '🕶'], ['charmed', 'Charmed', '💞'], ['deafened', 'Deafened', '🔇'], ['frightened', 'Frightened', '😱'], ['grappled', 'Grappled', '✊'],
     ['incapacitated', 'Incapacitated', '💫'], ['invisible', 'Invisible', '👻'], ['paralyzed', 'Paralyzed', '⚡'], ['petrified', 'Petrified', '🗿'], ['poisoned', 'Poisoned', '☣'],
@@ -305,7 +366,8 @@
   function cleanConds(c) { return [...new Set((Array.isArray(c) ? c : []).filter(k => COND_KEYS.includes(k)))]; }
   function cleanLight(l) { if (!l || typeof l !== 'object') return null; const b = clamp(l.bright, 0, 1000), d = clamp(l.dim, 0, 1000); return b || d ? { bright: b, dim: Math.max(b, d) } : null; }
   function cleanVision(v) { if (!v || typeof v !== 'object') return null; return { dark: (v.dark === null || v.dark === undefined || v.dark === '') ? null : clamp(v.dark, 0, 1000), blind: !!v.blind }; }
-  function tokenLook(t) { return { light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
+  function cleanAura(a) { if (!a || !(Number(a.r) > 0)) return null; return { r: clamp(a.r, 1, 300), color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : '#ffd166', name: str(a.name, 40) }; }
+  function tokenLook(t) { return { aura: cleanAura(t.aura), elev: clamp(t.elev || 0, -10000, 10000), effects: (Array.isArray(t.effects) ? t.effects : []).slice(0, 20).map(cleanEffect), light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
   function sanitizeToken(t, ownerId) {
     return Object.assign(tokenLook(t), {
       id: str(t.id || uid(), 20), x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000), size: clamp(t.size || 1, 0.25, 10),
@@ -376,7 +438,8 @@
     const [x1, y1] = tokenCentre(a, m), [x2, y2] = tokenCentre(b, m);
     const cd = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size;
     const gap = Math.max(0, Math.round(cd - (a.size + b.size) / 2));
-    return (gap + 1) * sqFt(m);
+    const flat = (gap + 1) * sqFt(m), dz = Math.abs((a.elev || 0) - (b.elev || 0));
+    return dz ? Math.max(flat, Math.round(dz / sqFt(m)) * sqFt(m)) : flat; // flying: up counts like any other direction
   }
   function safeFormula(f) { f = String(f || '').replace(/\s+/g, ''); if (!f) return ''; if (!/^[+-]/.test(f)) f = '+' + f; try { roll('0' + f); return f; } catch (e) { return null; } }
   const UNARMED = { name: 'Unarmed strike', ability: 'STR', prof: true, damage: '1', type: 'bludgeoning', range: '5', addMod: true };
@@ -521,7 +584,28 @@
 
   // ---------- host: turn a request into committed ops ----------
   // sender = { id, isGM, name }
+  // after any action: a character who stopped concentrating (or dropped to 0 HP) ends the effects of that spell
   function handleRequest(state, req, sender) {
+    const out = handleRequest0(state, req, sender);
+    if (!out || out.error || !out.ops.length) return out;
+    const lost = [];
+    for (const op of out.ops) if (op.type === 'sheet.upsert') {
+      const was = state.sheets[op.sheet.id]; if (!was || !was.concentration) continue;
+      if (op.sheet.concentration && op.sheet.hp && op.sheet.hp.cur <= 0) { op.sheet.concentration = ''; out.ops.push({ type: 'chat', msg: { id: uid(), ts: Date.now(), from: sender.id, name: 'Rules', text: '💫 ' + op.sheet.name + ' drops to 0 HP and loses concentration on ' + was.concentration } }); }
+      if (op.sheet.concentration !== was.concentration) lost.push({ id: op.sheet.id, spell: was.concentration, name: op.sheet.name });
+    }
+    for (const l of lost) {
+      const ended = [];
+      for (const m of Object.values(state.maps)) for (const tk of Object.values(m.tokens)) if ((tk.effects || []).some(e => e.conc && e.src === l.id)) {
+        const pend = out.ops.filter(o => o.type === 'token.update' && o.mapId === m.id && o.id === tk.id && o.patch.effects).pop();
+        const cur = pend ? pend.patch.effects : tk.effects; const keep = cur.filter(e => !(e.conc && e.src === l.id));
+        if (keep.length !== cur.length) { ended.push(tk.name || 'a token'); out.ops.push({ type: 'token.update', mapId: m.id, id: tk.id, patch: { effects: keep } }); }
+      }
+      if (ended.length) out.ops.push({ type: 'chat', msg: { id: uid(), ts: Date.now(), from: sender.id, name: 'Rules', text: '🔮 ' + l.name + ' stopped concentrating: ' + (l.spell || 'their spell') + ' ends on ' + ended.join(', ') } });
+    }
+    return out;
+  }
+  function handleRequest0(state, req, sender) {
     const out = { ops: [], transient: [], error: null };
     const isGM = !!sender.isGM;
     const deny = (why) => { out.error = why || 'Not allowed'; return out; };
@@ -531,6 +615,12 @@
         const text = str(req.text, 2000).trim(); if (!text) return out;
         const m = text.match(/^\/(r|roll|gr|gmroll)\s+(\S+)\s*(.*)$/i);
         if (m) return handleRequest(state, { type: 'roll', formula: m[2], label: m[3], private: /^g/i.test(m[1]) }, sender);
+        // private messages: /w Name message (or the "To" picker next to the chat box)
+        let to = Array.isArray(req.to) ? req.to.filter(id => state.players[id]).slice(0, 20) : null, body = text;
+        const w = !to && text.match(/^\/(w|whisper|dm)\s+("[^"]+"|\S+)\s+([\s\S]+)$/i);
+        if (w) { const who = w[2].replace(/"/g, '').toLowerCase(); const hit = /^(dm|gm)$/.test(who) ? state.players[state.gmId] : Object.values(state.players).find(p => p.name.toLowerCase() === who) || Object.values(state.players).find(p => p.name.toLowerCase().startsWith(who));
+          if (!hit) return deny('No player called "' + w[2].replace(/"/g, '') + '"'); to = [hit.id]; body = w[3]; }
+        if (to && to.length) { const all = [...new Set([sender.id, state.gmId, ...to])]; out.ops.push({ type: 'chat', msg: chatMsg({ text: str(body, 2000), to: all, whisper: to.map(id => state.players[id].name) }) }); return out; }
         out.ops.push({ type: 'chat', msg: chatMsg({ text }) }); return out;
       }
       case 'roll': {
@@ -649,6 +739,8 @@
         if (q.face !== undefined) p.face = clamp(q.face, 0, 8);
         if (q.conds !== undefined) p.conds = cleanConds(q.conds);
         if (q.move !== undefined) p.move = MOVE_MODES.some(x => x[0] === q.move) ? q.move : 'walk';
+        if (q.aura !== undefined) p.aura = cleanAura(q.aura); if (q.elev !== undefined) p.elev = clamp(q.elev, -10000, 10000);
+        if (q.effects !== undefined) p.effects = (Array.isArray(q.effects) ? q.effects : []).slice(0, 20).map(cleanEffect);
         if (q.light !== undefined) p.light = cleanLight(q.light);
         if (q.vision !== undefined) p.vision = cleanVision(q.vision);
         if (isGM) { if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
@@ -725,7 +817,12 @@
         if (i.sort) list.sort(initOrder);
         const rules = i.rules ? { limit: i.rules.limit !== false, turnOnly: !!i.rules.turnOnly } : state.init.rules;
         let round = clamp(state.init.round || 1, 1, 9999), moved = clone(state.init.moved) || {};
-        if (req.newRound) { round += 1; moved = {}; }
+        if (req.newRound) { round += 1; moved = {};
+          const ended = [];
+          for (const mm of Object.values(state.maps)) for (const tk of Object.values(mm.tokens)) if (tk.effects && tk.effects.some(e => e.rounds > 0)) {
+            const keep = []; for (const e of tk.effects) { if (!(e.rounds > 0)) { keep.push(e); continue; } const left = e.left - 1; if (left > 0) keep.push(Object.assign({}, e, { left })); else ended.push(e.name + ' on ' + (tk.name || 'a token')); }
+            out.ops.push({ type: 'token.update', mapId: mm.id, id: tk.id, patch: { effects: keep } }); }
+          if (ended.length) out.ops.push({ type: 'chat', msg: chatMsg({ text: '⌛ Ended: ' + ended.join(', ') }) }); }
         if (!list.length) { round = 1; moved = {}; }
         if (i.resetToken) delete moved[i.resetToken];
         if (i.dashToken) moved[i.dashToken] = (moved[i.dashToken] || 0) - clamp(i.dashFeet || 30, 0, 500); // Dash: more movement this round
@@ -736,6 +833,90 @@
         if (!isGM && t.ownerId !== sender.id) return deny();
         const spd = tokenSpeed(state, t) || 30; const init = clone(state.init); init.moved[t.id] = (init.moved[t.id] || 0) - spd;
         out.ops.push({ type: 'init.set', init }, { type: 'chat', msg: chatMsg({ text: '🏃 ' + (t.name || 'Someone') + ' takes the Dash action (+' + spd + ' ft this round)' }) }); return out;
+      }
+      // ---- drawings ----
+      case 'draw.add': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        if (!isGM && req.mapId !== mapFor(state, sender.id)) return deny('You can only draw on the map you are on');
+        const d = cleanDrawing(req.d || {}, sender, isGM); if (!d) return out;
+        if (!isGM && m.drawings.filter(x => x.ownerId === sender.id).length >= 300) return deny('You have a lot of drawings here. Rub some out first.');
+        out.ops.push({ type: 'draw.add', mapId: m.id, d }); return out;
+      }
+      case 'draw.delete': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        const want = new Set((req.ids || []).map(String));
+        const ids = m.drawings.filter(d => (req.all ? (isGM ? (req.all === 'mine' ? d.ownerId === sender.id : true) : d.ownerId === sender.id) : want.has(d.id)) && (isGM || d.ownerId === sender.id)).map(d => d.id);
+        if (ids.length) out.ops.push({ type: 'draw.delete', mapId: m.id, ids }); return out;
+      }
+      // ---- spell areas ----
+      case 'tmpl.set': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        if (!isGM && req.mapId !== mapFor(state, sender.id)) return deny();
+        const t0 = req.t || {}; const ex = t0.id && m.tmpls[t0.id];
+        if (ex && !isGM && ex.ownerId !== sender.id) return deny('That spell area is someone else\'s');
+        if (!ex && Object.keys(m.tmpls).length >= 100) return deny('Too many spell areas on this map');
+        const t = cleanTemplate(Object.assign({}, t0, { ownerId: ex ? ex.ownerId : sender.id }), sender);
+        out.ops.push({ type: 'tmpl.set', mapId: m.id, t }); return out;
+      }
+      case 'tmpl.delete': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        const ids = req.all ? Object.values(m.tmpls).filter(t => isGM || t.ownerId === sender.id).map(t => t.id) : [String(req.id)].filter(id => m.tmpls[id] && (isGM || m.tmpls[id].ownerId === sender.id));
+        for (const id of ids) out.ops.push({ type: 'tmpl.delete', mapId: m.id, id }); return out;
+      }
+      // roll saves for everything inside a spell area, and optionally deal the damage
+      case 'tmpl.saves': {
+        upgrade(state); const m = state.maps[req.mapId]; const t = m && m.tmpls[req.id]; if (!t) return deny();
+        if (!isGM && t.ownerId !== sender.id) return deny();
+        const ab = ABILS.includes(req.ability) ? req.ability : 'DEX', dc = clamp(req.dc || 13, 1, 40), ed = state.edition;
+        let dmgRoll = null; if (req.damage) { try { dmgRoll = roll(req.damage); } catch (e) { return deny(e.message); } }
+        const ids = (Array.isArray(req.ids) && req.ids.length ? req.ids.map(String) : templateHits(m, t)).filter(id => m.tokens[id]);
+        if (!ids.length) return deny('Nobody is inside that area');
+        const lines = []; const apply = !!req.apply && !!dmgRoll && isGM;
+        for (const id of ids) {
+          const tk = m.tokens[id]; const sh = tk.sheetId && state.sheets[tk.sheetId];
+          const bonus = sh ? saveBonus(sh, ab, ed) : 0; const r = roll('1d20' + (bonus >= 0 ? '+' : '') + bonus); const ok = r.total >= dc;
+          let line = (tk.hidden && !isGM ? 'Someone' : tk.name || 'Token') + ': ' + r.total + (ok ? ' ✓ saves' : ' ✗ fails') + (sh ? '' : ' (no sheet, +0)');
+          if (dmgRoll) {
+            const full = Math.max(0, dmgRoll.total); let n = ok ? (req.half !== false ? Math.floor(full / 2) : 0) : full;
+            if (sh) { const sc = damageScale(sh, req.dtype, !!req.magical); n = Math.floor(n * sc.k); if (sc.why) line += ' · ' + sc.why; }
+            line += ' · ' + n + ' damage';
+            if (apply && sh && n > 0) { const c = clone(sh); const notes = takeDamage(c, n, ed, false); out.ops.push({ type: 'sheet.upsert', sheet: sanitizeSheet(c) }); if (notes.length) line += ' (' + notes.join('; ') + ')'; }
+          }
+          lines.push(line);
+        }
+        const head = '🎯 ' + (t.label || t.shape) + ': ' + ab + ' save, DC ' + dc + (dmgRoll ? ' · ' + dmgRoll.total + ' ' + (req.dtype || '') + ' damage (' + str(req.damage, 30) + ')' : '') + (apply ? ' · applied' : '');
+        out.ops.push({ type: 'chat', msg: chatMsg({ text: head + '\n' + lines.join('\n'), private: !!req.private, to: req.private ? [sender.id, state.gmId] : null }) }); return out;
+      }
+      // ---- effects with a duration ----
+      case 'effect.add': {
+        upgrade(state); const m = state.maps[req.mapId]; if (!m) return deny();
+        const e = cleanEffect(Object.assign({}, req.effect, { id: uid() }));
+        const src = e.src && state.sheets[e.src]; if (!isGM && !(src && src.ownerId === sender.id) && !(req.ids || []).every(id => m.tokens[id] && m.tokens[id].ownerId === sender.id)) return deny('You can put effects on your own token, or from your own character');
+        const names = [];
+        for (const id of (req.ids || []).slice(0, 40)) { const tk = m.tokens[id]; if (!tk) continue; const list = (tk.effects || []).filter(x => !(x.name === e.name && x.src === e.src)).concat([Object.assign({}, e, { id: uid() })]).slice(-20); out.ops.push({ type: 'token.update', mapId: m.id, id, patch: { effects: list } }); names.push(tk.name || 'a token'); }
+        if (names.length) out.ops.push({ type: 'chat', msg: chatMsg({ text: (e.icon || '✨') + ' ' + e.name + ' on ' + names.join(', ') + (e.rounds ? ' for ' + e.rounds + ' round' + (e.rounds === 1 ? '' : 's') : '') + (e.conc && src ? ' (' + src.name + ' is concentrating)' : '') }) });
+        return out;
+      }
+      case 'effect.remove': {
+        upgrade(state); const m = state.maps[req.mapId]; const tk = m && m.tokens[req.id]; if (!tk) return deny();
+        const e = (tk.effects || []).find(x => x.id === req.effectId); if (!e) return out;
+        const src = e.src && state.sheets[e.src]; if (!isGM && tk.ownerId !== sender.id && !(src && src.ownerId === sender.id)) return deny();
+        out.ops.push({ type: 'token.update', mapId: m.id, id: tk.id, patch: { effects: tk.effects.filter(x => x.id !== e.id) } }); return out;
+      }
+      // ---- the DM hands out XP, money and items ----
+      case 'award': {
+        if (!isGM) return deny(); const ids = (req.to || []).filter(id => state.sheets[id]); if (!ids.length) return deny('Pick who gets it');
+        const xp = clamp(req.xp || 0, 0, 1e7), each = req.split ? Math.floor(xp / ids.length) : xp; const coins = {}; for (const k of ['cp', 'sp', 'ep', 'gp', 'pp']) coins[k] = clamp((req.coins || {})[k] || 0, 0, 1e9);
+        const lines = [];
+        for (const id of ids) {
+          const s = clone(state.sheets[id]); const bits = [];
+          if (each) { s.xp = clamp((s.xp || 0) + each, 0, 1e9); bits.push(each + ' XP'); }
+          for (const k in coins) { const n = (req.coinSplit === undefined ? req.split : req.coinSplit) ? Math.floor(coins[k] / ids.length) : coins[k]; if (n) { s.coins[k] = (s.coins[k] || 0) + n; bits.push(n + ' ' + k); } }
+          for (const it of (req.items || []).slice(0, 50)) if (it && it.name && (it.to === id || (!it.to && ids.length === 1))) { s.inventory.push({ name: str(it.name, 100), qty: clamp(it.qty || 1, 1, 99999), equipped: false, notes: str(it.notes, 500) }); bits.push((it.qty > 1 ? it.qty + '× ' : '') + str(it.name, 100)); }
+          if (bits.length) { out.ops.push({ type: 'sheet.upsert', sheet: sanitizeSheet(s) }); lines.push(s.name + ': ' + bits.join(', ')); }
+        }
+        if (lines.length) out.ops.push({ type: 'chat', msg: chatMsg({ text: '🎁 ' + (str(req.reason, 80) || 'Rewards') + '\n' + lines.join('\n') }) });
+        return out;
       }
       case 'journal.folder.upsert': {
         if (!isGM) return deny(); upgrade(state);
@@ -816,6 +997,7 @@
     for (const id in s.sheets) if (!s.sheets[id].ownerId) delete s.sheets[id];
     upgrade(s);
     if (playerId !== s.gmId) {
+      for (const id in s.maps) s.maps[id].drawings = (s.maps[id].drawings || []).filter(d => !d.gmOnly);
       const v = journalView(state, playerId);
       for (const id in s.journal.entries) if (!v.entries.has(id)) delete s.journal.entries[id];
       for (const id in s.journal.folders) if (!v.folders.has(id)) delete s.journal.folders[id];
@@ -829,6 +1011,7 @@
     const out = [];
     for (const o of ops) {
       if (o.type === 'chat' && !canSeeMsg(o.msg, playerId)) continue;
+      if (o.type === 'draw.add' && o.d.gmOnly) continue;
       if (o.type === 'sheet.upsert' && !o.sheet.ownerId) { out.push({ type: 'sheet.delete', id: o.sheet.id }); continue; }
       if (o.type === 'homebrew.upsert' && o.doc.vis !== 'all') { out.push({ type: 'homebrew.delete', id: o.doc.id }); continue; }
       if (o.type.startsWith('journal.') || o.type.startsWith('audio.track.')) continue;
@@ -1240,7 +1423,7 @@
 
   root.TF = { uid, code, clone, roll, rollToText, critDice, d20, EDITIONS, ABILS, ABIL_NAMES, SKILLS, CLASSES, HIT_DIE, CASTER, DAMAGE_TYPES, MASTERY, SLOTS, XP_LEVELS,
     mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
-    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
+    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, templateHits, pointInTemplate, encounterDifficulty, crXP, CR_XP, DRAW_KINDS, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, importSheets, fromRoll20, isImg };
