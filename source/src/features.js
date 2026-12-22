@@ -1621,7 +1621,7 @@
       ...(sh ? [el('span', { class: 'dim', text: 'Moving' }), ...N.MOVE_MODES.filter(([k]) => k === 'walk' || (sh.speeds && sh.speeds[k] > 0) || (t.move || 'walk') === k).map(([k, l, ic]) => el('button', { class: 'small' + ((t.move || 'walk') === k ? ' primary' : ' ghost'), text: ic + ' ' + N.speedOf(sh, ED(), k, t.conds), title: l + ' speed (ft)', onclick: () => request({ type: 'token.update', mapId: m.id, id: t.id, patch: { move: k } }) })),
         el('button', { class: 'small ghost', text: '🏃…', title: 'Change speeds, Haste, Slow, swimming, climbing…', onclick: () => openSpeed(sh.id, { mapId: m.id, id: t.id }) })] : []),
       ...(t.effects || []).map(ef => el('button', { class: 'small fx-chip' + (ef.conc ? ' conc' : ''), title: 'End ' + ef.name, text: (ef.icon || '✨') + ' ' + ef.name + (ef.rounds ? ' ' + ef.left : '') + ' ✕', onclick: () => request({ type: 'effect.remove', mapId: m.id, id: t.id, effectId: ef.id }) })),
-      t.elev ? el('span', { class: 'badge b-vis', text: (t.elev > 0 ? '↑' : '↓') + Math.abs(t.elev) + ' ft' }) : null,
+      ...(t.elev ? [el('span', { class: 'badge b-vis', text: (t.elev > 0 ? '↑' : '↓') + Math.abs(t.elev) + ' ft' })] : []),
       el('button', { class: 'small ghost', text: '✕', title: 'Deselect', onclick: () => { selected = null; draw(); renderTokenHud(); } }));
   }
   function openTokenSize(t) {

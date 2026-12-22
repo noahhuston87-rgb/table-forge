@@ -1728,7 +1728,9 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
         if (moving && !isGM && m.fog && m.fog.mode === 'vision') { const half = t.size * m.grid.size / 2; if (crossesWall(m, t.x + half, t.y + half, (p.x ?? t.x) + half, (p.y ?? t.y) + half)) return deny('A wall is in the way'); }
         if (moving && combatOn(state) && t.sheetId && state.sheets[t.sheetId]) {
           upgrade(state);
-          const dist = moveFeet(m, t.x, t.y, p.x ?? t.x, p.y ?? t.y);
+          // a move with waypoints costs the whole path, not the straight line
+          const via = (Array.isArray(q.via) ? q.via : []).slice(0, 20).map(v => [clamp(v[0], -100000, 100000), clamp(v[1], -100000, 100000)]);
+          let dist = 0, px0 = t.x, py0 = t.y; for (const [vx, vy] of via.concat([[p.x ?? t.x, p.y ?? t.y]])) { dist += moveFeet(m, px0, py0, vx, vy); px0 = vx; py0 = vy; }
           const spd = tokenSpeed(state, t); const used = movedThisRound(state, t);
           if (!isGM) {
             if (state.init.rules.turnOnly && !isTokensTurn(state, t)) return deny("It's not your turn. Wait for your turn in initiative to move.");
@@ -3235,7 +3237,10 @@ window.peerReady = new Promise(function (resolve) {
     for (const t of list) { const p = tokenPx(t, m); const d = Math.hypot(wx - (t.x + p / 2), wy - (t.y + p / 2)) - p / 2; if (d < reach && d < bd) { bd = d; best = t; } }
     return best;
   }
-  function draw() {
+  // the map is redrawn at most once per screen frame, however many things ask for it
+  let drawQueued = false;
+  function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
+  function drawNow() {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = lum(TH.bg) > 0.55 ? '#3a2c1e' : '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
     const m = S && activeMap();
     if (!S) { hint(role === 'client' ? 'Connecting to the DM…' : ''); return; }
@@ -3259,13 +3264,16 @@ window.peerReady = new Promise(function (resolve) {
     drawAuras(m, v);
     for (const t of visibleTokens(m)) drawToken(t, m, v);
     drawTemplates(m, v);
+    if (selBox) { ctx.save(); ctx.strokeStyle = TH.t; ctx.fillStyle = TH.t + '22'; ctx.lineWidth = 1.5 / v.z; ctx.setLineDash([6 / v.z, 4 / v.z]); const bx = Math.min(selBox.x0, selBox.x1), by = Math.min(selBox.y0, selBox.y1), bw = Math.abs(selBox.x1 - selBox.x0), bh = Math.abs(selBox.y1 - selBox.y0); ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh); ctx.restore(); }
     if (drag && m.tokens[drag.id]) drawMoveRuler(m.tokens[drag.id], m, v, 'over');
     drawTargeting(m, v);
     if (ruler) {
       ctx.save(); ctx.strokeStyle = TH.t; ctx.lineWidth = 3 / v.z; ctx.setLineDash([10 / v.z, 6 / v.z]);
-      ctx.beginPath(); ctx.moveTo(ruler.x1, ruler.y1); ctx.lineTo(ruler.x2, ruler.y2); ctx.stroke(); ctx.setLineDash([]);
-      const sq = Math.hypot(ruler.x2 - ruler.x1, ruler.y2 - ruler.y1) / g.size;
-      const label = Math.round(sq * 10) / 10 + ' sq · ' + (Math.round(Math.max(Math.abs(ruler.x2 - ruler.x1), Math.abs(ruler.y2 - ruler.y1)) / g.size) * N.sqFt(m)) + ' ft';
+      const rp = [[ruler.x1, ruler.y1]].concat((ruler.wps || []).map(w => [w.x, w.y]), [[ruler.x2, ruler.y2]]);
+      ctx.beginPath(); rp.forEach(([px, py], i) => ctx[i ? 'lineTo' : 'moveTo'](px, py)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = TH.t; for (const [px, py] of rp.slice(1, -1)) { ctx.beginPath(); ctx.arc(px, py, 4 / v.z, 0, Math.PI * 2); ctx.fill(); }
+      let sqs = 0; for (let i = 1; i < rp.length; i++) sqs += Math.round(Math.max(Math.abs(rp[i][0] - rp[i - 1][0]), Math.abs(rp[i][1] - rp[i - 1][1])) / g.size);
+      const label = sqs + ' sq · ' + sqs * N.sqFt(m) + ' ft' + (rp.length > 2 ? ' (' + (rp.length - 1) + ' legs)' : '') + (ruler.active && rp.length < 3 ? '  ·  Space adds a waypoint' : '');
       ctx.font = 'bold ' + (16 / v.z) + 'px ' + mapFont() + ''; const tw = ctx.measureText(label).width;
       ctx.fillStyle = '#000c'; ctx.fillRect(ruler.x2 + 10 / v.z, ruler.y2 - 22 / v.z, tw + 12 / v.z, 24 / v.z);
       ctx.fillStyle = TH.t; ctx.fillText(label, ruler.x2 + 16 / v.z, ruler.y2 - 5 / v.z); ctx.restore();
@@ -3291,7 +3299,9 @@ window.peerReady = new Promise(function (resolve) {
     const g = m.grid.size, p = tokenPx(t, m);
     let nx = drag.x, ny = drag.y; if (g >= 4) { nx = snap(nx, g, m.grid.ox); ny = snap(ny, g, m.grid.oy); }
     const x1 = t.x + p / 2, y1 = t.y + p / 2, x2 = nx + p / 2, y2 = ny + p / 2;
-    const sq = Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / g), metres = sq * N.sqFt(m);
+    const path = [[x1, y1]].concat((drag.wps || []).map(w => [w.x + p / 2, w.y + p / 2]), [[x2, y2]]); // waypoints (Space while dragging)
+    let sq = 0; for (let i = 1; i < path.length; i++) sq += Math.round(Math.max(Math.abs(path[i][0] - path[i - 1][0]), Math.abs(path[i][1] - path[i - 1][1])) / g);
+    const metres = sq * N.sqFt(m);
     const b = moveBudget(t); const run = b ? b.left : null;
     const over = run !== null && metres > run;
     ctx.save();
@@ -3303,8 +3313,8 @@ window.peerReady = new Promise(function (resolve) {
     if (sq < 1) { ctx.restore(); return; }
     const col = over ? '#ff3344' : TH.t;
     ctx.strokeStyle = col; ctx.lineWidth = 3 / v.z; ctx.setLineDash([10 / v.z, 6 / v.z]);
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x1, y1, 4 / v.z, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); path.forEach(([px, py], i) => ctx[i ? 'lineTo' : 'moveTo'](px, py)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; for (const [px, py] of path.slice(0, -1)) { ctx.beginPath(); ctx.arc(px, py, 5 / v.z, 0, Math.PI * 2); ctx.fill(); }
     const label = ((t.move && t.move !== 'walk') ? (N.MOVE_MODES.find(x => x[0] === t.move) || [])[2] + ' ' : '') + sq + ' sq · ' + metres + ' ft' + (b ? (b.combat ? (over ? '  TOO FAR · ' + b.left + ' ft left this round' : '  · ' + (b.left - metres) + ' ft left after') : (over ? '  OVER SPEED (' + b.run + ' ft)' : '  / speed ' + b.run + ' ft')) : '');
     ctx.font = 'bold ' + (15 / v.z) + 'px ' + mapFont() + ''; const tw = ctx.measureText(label).width;
     let lx = x2 + p / 2 + 8 / v.z, ly = y2 - 10 / v.z;
@@ -3315,9 +3325,20 @@ window.peerReady = new Promise(function (resolve) {
     ctx.fillStyle = col; ctx.fillText(label, lx, ly);
     ctx.restore();
   }
+  // tokens slide to where they moved (on everyone's screen) instead of jumping
+  const glides = new Map(); const GLIDE_MS = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
+  function shownPos(t, m) {
+    const now = performance.now(); let g = glides.get(t.id);
+    const dragged = drag && (drag.id === t.id || (drag.group && drag.group.some(q => q.id === t.id)));
+    if (dragged) { const q = drag.id === t.id ? { ox: 0, oy: 0 } : drag.group.find(q => q.id === t.id); const pos = { x: drag.x + q.ox, y: drag.y + q.oy }; glides.set(t.id, { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: 0, cx: pos.x, cy: pos.y }); return pos; }
+    if (!g) { glides.set(t.id, { fx: t.x, fy: t.y, tx: t.x, ty: t.y, t0: 0, cx: t.x, cy: t.y }); return { x: t.x, y: t.y }; }
+    if (g.tx !== t.x || g.ty !== t.y) { const far = Math.hypot(t.x - g.cx, t.y - g.cy) > m.grid.size * 25; g.fx = far ? t.x : g.cx; g.fy = far ? t.y : g.cy; g.tx = t.x; g.ty = t.y; g.t0 = now; }
+    const k = GLIDE_MS ? Math.min(1, (now - g.t0) / GLIDE_MS) : 1; const e = 1 - Math.pow(1 - k, 3);
+    g.cx = g.fx + (g.tx - g.fx) * e; g.cy = g.fy + (g.ty - g.fy) * e; if (k < 1) draw();
+    return { x: g.cx, y: g.cy };
+  }
   function drawToken(t, m, v) {
-    const p = tokenPx(t, m); let x = t.x, y = t.y;
-    if (drag && drag.id === t.id) { x = drag.x; y = drag.y; }
+    const p = tokenPx(t, m); const sp = shownPos(t, m); let x = sp.x, y = sp.y;
     const cx = x + p / 2, cy = y + p / 2, r = p / 2 - 2 / v.z;
     const sh = t.sheetId && S.sheets[t.sheetId];
     const face = t.face > 0 && t.faces && t.faces[t.face - 1];
@@ -3344,7 +3365,7 @@ window.peerReady = new Promise(function (resolve) {
       if (t.conds.includes('dead')) { ctx.strokeStyle = '#ff4d4dcc'; ctx.lineWidth = Math.max(3 / v.z, p * 0.06); ctx.beginPath(); ctx.moveTo(cx - r * 0.6, cy - r * 0.6); ctx.lineTo(cx + r * 0.6, cy + r * 0.6); ctx.moveTo(cx + r * 0.6, cy - r * 0.6); ctx.lineTo(cx - r * 0.6, cy + r * 0.6); ctx.stroke(); }
     }
     drawTokenExtras(t, cx, cy, r, p, v, y);
-    if (selected === t.id) { ctx.strokeStyle = TH.t; ctx.lineWidth = 2 / v.z; ctx.beginPath(); ctx.arc(cx, cy, r + 5 / v.z, 0, Math.PI * 2); ctx.stroke(); }
+    if (selected === t.id || selSet.has(t.id)) { ctx.strokeStyle = TH.t; ctx.lineWidth = 2 / v.z; ctx.beginPath(); ctx.arc(cx, cy, r + 5 / v.z, 0, Math.PI * 2); ctx.stroke(); }
     const hpShow = sh && sh.hp && sh.hp.max > 0 && (sh.ownerId || isGM() || settings.look.showNpcHp) && sh.hp.cur < N.hpMax(sh, ED());
     if (hpShow) {
       const bw = p * 0.9, bh = Math.max(4 / v.z, p * 0.08), k = Math.max(0, Math.min(1, sh.hp.cur / N.hpMax(sh, ED())));
@@ -3389,20 +3410,26 @@ window.peerReady = new Promise(function (resolve) {
       if (lt) { const cx = e.clientX, cy = e.clientY, sx = e.offsetX, sy = e.offsetY; longPress = { sx, sy, timer: setTimeout(() => { longPress = null; drag = null; draw(); if (navigator.vibrate) navigator.vibrate(15); openCtx(lt, cx, cy); }, 550) }; }
     }
     if (e.button === 1 || e.button === 2) { pan = { sx: e.offsetX, sy: e.offsetY, moved: false, button: e.button }; if (e.button === 2) ctxDown = { x: e.clientX, y: e.clientY, w }; return; }
+    if (spaceDown && e.button === 0) { pan = { sx: e.offsetX, sy: e.offsetY, moved: false, button: 0 }; cv.style.cursor = 'grabbing'; return; }
     if (e.altKey || tool === 'ping') { request({ type: 'ping', x: w.x, y: w.y, mapId: m.id }); return; }
     if (tool === 'ruler') { ruler = { x1: w.x, y1: w.y, x2: w.x, y2: w.y, active: true }; draw(); return; }
     if (tool === 'target') { const tt = hitToken(w.x, w.y); setTarget(tt && (!myTokenOnMap() || tt.id !== myTokenOnMap().id) ? tt : null); return; }
     if (tool === 'move' && m.fog && m.fog.mode === 'vision') { const dr = hitDoor(m, w.x, w.y); if (dr && (isGM() || (m.fog.doors !== false && pointSeen(m, (dr.x1 + dr.x2) / 2, (dr.y1 + dr.y2) / 2)))) { request({ type: 'wall.update', mapId: m.id, id: dr.id, open: !dr.open }); return; } }
-    const t = hitToken(w.x, w.y);
+    const t = spaceDown ? null : hitToken(w.x, w.y);
     if (t) {
+      if (e.shiftKey && tool === 'move') { if (selSet.has(t.id)) selSet.delete(t.id); else selSet.add(t.id); selected = selSet.size ? (selSet.has(t.id) ? t.id : [...selSet][0]) : null; draw(); renderTokenHud(); return; }
+      if (!selSet.has(t.id)) { selSet.clear(); selSet.add(t.id); }
       selected = t.id;
       if (canMoveToken(t)) {
         if (!isGM() && N.combatOn(S) && t.sheetId && N.upgrade(S).init.rules.turnOnly && !N.isTokensTurn(S, t)) toast("It's not your turn yet. You can move when initiative reaches you.", true);
-        else drag = { id: t.id, dx: w.x - t.x, dy: w.y - t.y, x: t.x, y: t.y };
+        else { drag = { id: t.id, dx: w.x - t.x, dy: w.y - t.y, x: t.x, y: t.y, wps: [] };
+          const others = [...selSet].filter(id => id !== t.id && m.tokens[id] && canMoveToken(m.tokens[id])); if (others.length) drag.group = others.map(id => ({ id, ox: m.tokens[id].x - t.x, oy: m.tokens[id].y - t.y })); }
       }
       draw(); renderTokenHud(); return;
     }
-    selected = null; pan = { sx: e.offsetX, sy: e.offsetY, moved: false, button: 0 }; draw(); renderTokenHud();
+    // empty space: drag a box to select several tokens (like Roll20); hold Space, or use the right/middle button, to move the map
+    if (tool === 'move' && e.pointerType !== 'touch' && !spaceDown && LS.get('tf-box-select', true)) { if (!e.shiftKey) selSet.clear(); selected = selSet.size ? selected : null; selBox = { x0: w.x, y0: w.y, x1: w.x, y1: w.y, add: e.shiftKey }; draw(); renderTokenHud(); return; }
+    selSet.clear(); selected = null; pan = { sx: e.offsetX, sy: e.offsetY, moved: false, button: 0 }; draw(); renderTokenHud();
   });
   cv.addEventListener('pointermove', e => {
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
@@ -3418,6 +3445,7 @@ window.peerReady = new Promise(function (resolve) {
     const w = toWorld(e.offsetX, e.offsetY);
     if (fogPointer('move', e, w) || extraPointer('move', e, w)) return;
     if (drag) { drag.x = w.x - drag.dx; drag.y = w.y - drag.dy; draw(); return; }
+    if (selBox) { selBox.x1 = w.x; selBox.y1 = w.y; draw(); return; }
     if (ruler && ruler.active) { ruler.x2 = w.x; ruler.y2 = w.y; draw(); }
     const t = hitToken(w.x, w.y); cv.style.cursor = tool === 'ruler' || tool === 'target' ? 'crosshair' : tool === 'ping' ? 'cell' : t && canMoveToken(t) ? 'grab' : 'default';
   });
@@ -3433,13 +3461,25 @@ window.peerReady = new Promise(function (resolve) {
     const m = activeMap();
     if (!pan && (fogPointer('up', e, toWorld(e.offsetX, e.offsetY)) || extraPointer('up', e, toWorld(e.offsetX, e.offsetY)))) return;
     if (pan) { const wasRight = pan.button === 2 && !pan.moved; pan = null; if (wasRight && ctxDown) { const t = hitToken(ctxDown.w.x, ctxDown.w.y); if (t) openCtx(t, ctxDown.x, ctxDown.y); } ctxDown = null; return; }
+    if (selBox && m) {
+      const b = selBox; selBox = null; const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+      if (x1 - x0 > 4 / view().z || y1 - y0 > 4 / view().z) for (const tk of visibleTokens(m)) { const p = tokenPx(tk, m), cx = tk.x + p / 2, cy = tk.y + p / 2; if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1 && (isGM() || canMoveToken(tk))) selSet.add(tk.id); }
+      selected = selSet.size ? [...selSet][selSet.size - 1] : null; if (selSet.size > 1) toast(selSet.size + ' tokens selected: drag one to move them all · Delete removes · arrow keys nudge');
+      draw(); renderTokenHud(); return;
+    }
+    if (drag && m && drag.group) { // several tokens at once
+      const gs = m.grid.size; const sn = (v, o) => gs >= 4 ? snap(v, gs, o) : v; const lead = { x: sn(drag.x, m.grid.ox), y: sn(drag.y, m.grid.oy) };
+      for (const q of [{ id: drag.id, ox: 0, oy: 0 }].concat(drag.group)) { const tk = m.tokens[q.id]; if (!tk) continue; const x = sn(lead.x + q.ox, m.grid.ox), y = sn(lead.y + q.oy, m.grid.oy); if (x === tk.x && y === tk.y) continue; request({ type: 'token.update', mapId: m.id, id: q.id, patch: { x, y } }); }
+      drag = null; draw(); return;
+    }
     if (drag && m) {
       const t = m.tokens[drag.id]; let x = drag.x, y = drag.y;
       if (m.grid.size >= 4) { x = snap(x, m.grid.size, m.grid.ox); y = snap(y, m.grid.size, m.grid.oy); }
       if (t && (x !== t.x || y !== t.y)) {
         const b = moveBudget(t);
-        if (b && !isGM() && b.limit && N.moveFeet(m, t.x, t.y, x, y) > b.left) toast("Not enough movement left this round (" + b.left + ' ft). Take the Dash action, or wait for the next round.', true);
-        else { if (isGM()) { t.x = x; t.y = y; } request({ type: 'token.update', mapId: m.id, id: drag.id, patch: { x, y } }); }
+        const via = (drag.wps || []).map(p => [p.x, p.y]); let cost = 0, px0 = t.x, py0 = t.y; for (const [vx, vy] of via.concat([[x, y]])) { cost += N.moveFeet(m, px0, py0, vx, vy); px0 = vx; py0 = vy; }
+        if (b && !isGM() && b.limit && cost > b.left) toast("Not enough movement left this round (" + b.left + ' ft, that path is ' + cost + ' ft). Take the Dash action, or wait for the next round.', true);
+        else { request({ type: 'token.update', mapId: m.id, id: drag.id, patch: via.length ? { x, y, via } : { x, y } }); }
       }
       drag = null; draw(); return;
     }
@@ -3452,20 +3492,34 @@ window.peerReady = new Promise(function (resolve) {
     v.x = e.offsetX - (e.offsetX - v.x) * (nz / v.z); v.y = e.offsetY - (e.offsetY - v.y) * (nz / v.z); v.z = nz; draw();
   }, { passive: false });
   cv.addEventListener('dblclick', e => { const w = toWorld(e.offsetX, e.offsetY); if (fogPointer('dbl', e, w)) return; const t = hitToken(w.x, w.y); if (t && t.sheetId && S.sheets[t.sheetId]) openSheetModal(t.sheetId); });
-  function zoomBy(k) { const v = view(); const cx = W / 2, cy = H / 2; const nz = Math.max(0.05, Math.min(8, v.z * k)); v.x = cx - (cx - v.x) * (nz / v.z); v.y = cy - (cy - v.y) * (nz / v.z); v.z = nz; draw(); }
+  function zoomBy(k) { // eases in over a few frames
+    const v = view(); const cx = W / 2, cy = H / 2; const target = Math.max(0.05, Math.min(8, v.z * k)); const z0 = v.z, t0 = performance.now(), D = GLIDE_MS ? 160 : 0;
+    const step = () => { const e = D ? Math.min(1, (performance.now() - t0) / D) : 1; const nz = z0 * Math.pow(target / z0, 1 - Math.pow(1 - e, 3)); v.x = cx - (cx - v.x) * (nz / v.z); v.y = cy - (cy - v.y) * (nz / v.z); v.z = nz; drawNow(); if (e < 1) requestAnimationFrame(step); };
+    step(); }
   $('#zoomIn').onclick = () => zoomBy(1.25); $('#zoomOut').onclick = () => zoomBy(0.8); $('#centerBtn').onclick = () => fitView(true);
   $$('#tools button[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; wallDraft = null; fogDraft = null; drawDraft = null; aoeDraft = null; aoeSel = null; $$('#tools button[data-tool]').forEach(x => x.classList.toggle('on', x === b)); toolPanel(); draw(); });
+  let spaceDown = false, selBox = null; const selSet = new Set();
+  document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; cv.style.cursor = ''; } });
+  window.addEventListener('blur', () => { spaceDown = false; });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('#overlay2')) { closeLayer(); return; }
     if (e.key === 'Escape' && openSheet && sheetEditing && $('#overlay')) { mustFinishSheet(); return; }
     if (e.key === 'Escape' && document.activeElement && document.activeElement.closest && document.activeElement.closest('.notewin')) { const w = [...noteWins.values()].find(x => x.win.contains(document.activeElement)); if (w) w.tryClose(); return; }
-    if (e.key === 'Escape') { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); closeModal(); closeCtx(); $$('.popover').forEach(p => p.remove()); return; }
+    if (e.key === 'Escape') { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); closeModal(); closeCtx(); $$('.popover').forEach(p => p.remove()); if (drag) { drag = null; draw(); } selSet.clear(); selBox = null; draw(); return; }
     if (e.target.matches('input,textarea,select')) return;
     if (['q', 'e', 'f'].includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey && selected && activeMap()) {
       const t = activeMap().tokens[selected]; if (t && canMoveToken(t)) { const k = e.key.toLowerCase(); const step = e.shiftKey ? 15 : 45;
         request({ type: 'token.update', mapId: activeMap().id, id: t.id, patch: k === 'f' ? { flip: !t.flip } : { rot: (t.rot || 0) + (k === 'q' ? -step : step) } }); } return;
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selected && activeMap()) { const t = activeMap().tokens[selected]; if (t && canMoveToken(t)) { request({ type: 'token.delete', mapId: activeMap().id, id: t.id }); selected = null; } }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (selected || selSet.size) && activeMap()) { const m = activeMap(); for (const id of new Set([...selSet, selected].filter(Boolean))) { const t = m.tokens[id]; if (t && canMoveToken(t)) request({ type: 'token.delete', mapId: m.id, id }); } selected = null; selSet.clear(); renderTokenHud(); return; }
+    if (e.key === ' ' && !e.repeat) { e.preventDefault();
+      if (drag && activeMap()) { const m = activeMap(), g = m.grid.size; drag.wps.push({ x: g >= 4 ? snap(drag.x, g, m.grid.ox) : drag.x, y: g >= 4 ? snap(drag.y, g, m.grid.oy) : drag.y }); draw(); return; } // waypoint while moving
+      if (ruler && ruler.active) { (ruler.wps = ruler.wps || []).push({ x: ruler.x2, y: ruler.y2 }); draw(); return; } // waypoint while measuring
+      spaceDown = true; cv.style.cursor = 'grab'; return; }
+    if (e.key.startsWith('Arrow') && (selected || selSet.size) && activeMap() && !e.ctrlKey && !e.metaKey) { e.preventDefault(); const m = activeMap(), g = m.grid.size >= 4 ? m.grid.size : 10;
+      const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      for (const id of new Set([...selSet, selected].filter(Boolean))) { const t = m.tokens[id]; if (t && canMoveToken(t)) request({ type: 'token.update', mapId: m.id, id, patch: { x: t.x + dx * g, y: t.y + dy * g } }); } return; }
+    if ((e.key === '+' || e.key === '=') && !e.ctrlKey && !e.metaKey) { zoomBy(1.2); return; } if (e.key === '-' && !e.ctrlKey && !e.metaKey) { zoomBy(1 / 1.2); return; }
   });
 
   // token context menu
@@ -5902,7 +5956,7 @@ window.peerReady = new Promise(function (resolve) {
       ...(sh ? [el('span', { class: 'dim', text: 'Moving' }), ...N.MOVE_MODES.filter(([k]) => k === 'walk' || (sh.speeds && sh.speeds[k] > 0) || (t.move || 'walk') === k).map(([k, l, ic]) => el('button', { class: 'small' + ((t.move || 'walk') === k ? ' primary' : ' ghost'), text: ic + ' ' + N.speedOf(sh, ED(), k, t.conds), title: l + ' speed (ft)', onclick: () => request({ type: 'token.update', mapId: m.id, id: t.id, patch: { move: k } }) })),
         el('button', { class: 'small ghost', text: '🏃…', title: 'Change speeds, Haste, Slow, swimming, climbing…', onclick: () => openSpeed(sh.id, { mapId: m.id, id: t.id }) })] : []),
       ...(t.effects || []).map(ef => el('button', { class: 'small fx-chip' + (ef.conc ? ' conc' : ''), title: 'End ' + ef.name, text: (ef.icon || '✨') + ' ' + ef.name + (ef.rounds ? ' ' + ef.left : '') + ' ✕', onclick: () => request({ type: 'effect.remove', mapId: m.id, id: t.id, effectId: ef.id }) })),
-      t.elev ? el('span', { class: 'badge b-vis', text: (t.elev > 0 ? '↑' : '↓') + Math.abs(t.elev) + ' ft' }) : null,
+      ...(t.elev ? [el('span', { class: 'badge b-vis', text: (t.elev > 0 ? '↑' : '↓') + Math.abs(t.elev) + ' ft' })] : []),
       el('button', { class: 'small ghost', text: '✕', title: 'Deselect', onclick: () => { selected = null; draw(); renderTokenHud(); } }));
   }
   function openTokenSize(t) {

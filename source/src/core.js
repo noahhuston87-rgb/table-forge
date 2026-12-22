@@ -748,7 +748,9 @@
         if (moving && !isGM && m.fog && m.fog.mode === 'vision') { const half = t.size * m.grid.size / 2; if (crossesWall(m, t.x + half, t.y + half, (p.x ?? t.x) + half, (p.y ?? t.y) + half)) return deny('A wall is in the way'); }
         if (moving && combatOn(state) && t.sheetId && state.sheets[t.sheetId]) {
           upgrade(state);
-          const dist = moveFeet(m, t.x, t.y, p.x ?? t.x, p.y ?? t.y);
+          // a move with waypoints costs the whole path, not the straight line
+          const via = (Array.isArray(q.via) ? q.via : []).slice(0, 20).map(v => [clamp(v[0], -100000, 100000), clamp(v[1], -100000, 100000)]);
+          let dist = 0, px0 = t.x, py0 = t.y; for (const [vx, vy] of via.concat([[p.x ?? t.x, p.y ?? t.y]])) { dist += moveFeet(m, px0, py0, vx, vy); px0 = vx; py0 = vy; }
           const spd = tokenSpeed(state, t); const used = movedThisRound(state, t);
           if (!isGM) {
             if (state.init.rules.turnOnly && !isTokensTurn(state, t)) return deny("It's not your turn. Wait for your turn in initiative to move.");
