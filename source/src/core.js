@@ -263,7 +263,7 @@
       case 'player.upsert': state.players[op.player.id] = Object.assign(state.players[op.player.id] || {}, op.player); break;
       case 'meta': if (op.name) state.name = op.name; if (op.theme !== undefined) state.theme = op.theme; if (op.edition) state.edition = op.edition; if (op.settings) state.settings = Object.assign({}, state.settings, op.settings); break;
       case 'map.add': if (!op.map.fog) op.map.fog = blankFog(); if (!op.map.walls) op.map.walls = []; state.maps[op.map.id] = op.map; if (!state.activeMapId) state.activeMapId = op.map.id; break;
-      case 'map.update': if (state.maps[op.id]) { const m = state.maps[op.id]; const k0 = op.patch.scaleTokens; if (k0) { for (const t of Object.values(m.tokens)) { t.x = Math.round(t.x * k0); t.y = Math.round(t.y * k0); } m.grid = Object.assign({}, m.grid, { ox: Math.round((m.grid.ox || 0) * k0), oy: Math.round((m.grid.oy || 0) * k0) }); } if (op.patch.grid) m.grid = Object.assign({}, m.grid, op.patch.grid); for (const k of ['name', 'bg', 'img', 'w', 'h']) if (op.patch[k] !== undefined) m[k] = op.patch[k]; } break;
+      case 'map.update': if (state.maps[op.id]) { const m = state.maps[op.id]; const k0 = op.patch.scaleTokens; if (k0) { for (const t of Object.values(m.tokens)) { t.x = Math.round(t.x * k0); t.y = Math.round(t.y * k0); } m.grid = Object.assign({}, m.grid, { ox: Math.round((m.grid.ox || 0) * k0), oy: Math.round((m.grid.oy || 0) * k0) }); } if (op.patch.grid) m.grid = Object.assign({}, m.grid, op.patch.grid); for (const k of ['name', 'bg', 'img', 'w', 'h', 'order', 'archived']) if (op.patch[k] !== undefined) m[k] = op.patch[k]; } break;
       case 'map.delete': delete state.maps[op.id]; if (state.activeMapId === op.id) state.activeMapId = Object.keys(state.maps)[0] || null; if (state.playerMaps) for (const pid in state.playerMaps) if (state.playerMaps[pid] === op.id) delete state.playerMaps[pid]; break;
       case 'map.activate': if (state.maps[op.id]) { state.activeMapId = op.id; if (op.everyone) state.playerMaps = {}; } break;
       case 'player.map': upgrade(state); if (op.mapId && state.maps[op.mapId]) state.playerMaps[op.pid] = op.mapId; else delete state.playerMaps[op.pid]; break;
@@ -368,11 +368,12 @@
   function cleanVision(v) { if (!v || typeof v !== 'object') return null; return { dark: (v.dark === null || v.dark === undefined || v.dark === '') ? null : clamp(v.dark, 0, 1000), blind: !!v.blind }; }
   function cleanAura(a) { if (!a || !(Number(a.r) > 0)) return null; return { r: clamp(a.r, 1, 300), color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : '#ffd166', name: str(a.name, 40) }; }
   function tokenLook(t) { return { aura: cleanAura(t.aura), elev: clamp(t.elev || 0, -10000, 10000), effects: (Array.isArray(t.effects) ? t.effects : []).slice(0, 20).map(cleanEffect), light: cleanLight(t.light), vision: cleanVision(t.vision), rot: ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360, flip: !!t.flip, faces: cleanFaces(t.faces), face: clamp(t.face || 0, 0, 8), conds: cleanConds(t.conds) }; }
+  const LAYERS = ['map', 'tokens', 'gm'];
   function sanitizeToken(t, ownerId) {
     return Object.assign(tokenLook(t), {
       id: str(t.id || uid(), 20), x: clamp(t.x, -100000, 100000), y: clamp(t.y, -100000, 100000), size: clamp(t.size || 1, 0.25, 10),
       name: str(t.name, 60), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#d4a017', img: isImg(t.img) ? t.img : '',
-      sheetId: t.sheetId ? str(t.sheetId, 20) : null, hidden: !!t.hidden, move: MOVE_MODES.some(x => x[0] === t.move) ? t.move : 'walk', ownerId: ownerId === undefined ? (t.ownerId || null) : ownerId
+      sheetId: t.sheetId ? str(t.sheetId, 20) : null, hidden: !!t.hidden, layer: LAYERS.includes(t.layer) ? t.layer : 'tokens', move: MOVE_MODES.some(x => x[0] === t.move) ? t.move : 'walk', ownerId: ownerId === undefined ? (t.ownerId || null) : ownerId
     });
   }
   const KINDS = ['pc', 'npc', 'monster'];
@@ -427,7 +428,28 @@
   function sqFt(m) { return clamp((m && m.grid && m.grid.ft) || 5, 1, 1000); }
   function combatOn(state) { return !!(state.init && state.init.list && state.init.list.length); }
   function tokenSpeed(state, t) { const sh = t && t.sheetId && state.sheets[t.sheetId]; return sh ? speedOf(sh, state.edition, t.move || 'walk', t.conds || []) : null; }
-  function moveFeet(m, x1, y1, x2, y2) { return Math.round(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size) * sqFt(m); }
+  // ---- grid rules: squares (three ways to count diagonals) or hexes ----
+  const HEX_K = Math.sqrt(3) / 2; // hex rows sit this many squares apart
+  function gridKind(m) { return m && m.grid && m.grid.type === 'hex' ? 'hex' : 'square'; }
+  function diagRule(m) { const d = m && m.grid && m.grid.diag; return d === 'alt' || d === 'true' ? d : '5e'; }
+  function gridUnit(m) { const u = m && m.grid && m.grid.unit; return u ? String(u).slice(0, 8) : 'ft'; }
+  function hexCube(m, x, y) { // pointy-top hexes, rows offset; hex width = grid size
+    const g = m.grid.size, rh = g * HEX_K; const r = (y - (m.grid.oy || 0) - g / 2) / rh, q = (x - (m.grid.ox || 0) - g / 2) / g - r / 2;
+    let cx = q, cz = r, cy = -cx - cz; let rx = Math.round(cx), ry = Math.round(cy), rz = Math.round(cz);
+    const dx = Math.abs(rx - cx), dy = Math.abs(ry - cy), dz = Math.abs(rz - cz);
+    if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry; return [rx, ry, rz];
+  }
+  function hexCentre(m, x, y) { const [q, , r] = hexCube(m, x, y); const g = m.grid.size; return { x: (m.grid.ox || 0) + g / 2 + (q + r / 2) * g, y: (m.grid.oy || 0) + g / 2 + r * g * HEX_K }; }
+  // squares (or hexes) walked on a straight line between two points
+  function gridSteps(m, x1, y1, x2, y2) {
+    const g = m.grid.size;
+    if (gridKind(m) === 'hex') { const a = hexCube(m, x1, y1), b = hexCube(m, x2, y2); return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])); }
+    const ax = Math.abs(x2 - x1) / g, ay = Math.abs(y2 - y1) / g, rule = diagRule(m);
+    if (rule === 'true') return Math.round(Math.hypot(ax, ay));
+    const hi = Math.round(Math.max(ax, ay)), lo = Math.round(Math.min(ax, ay));
+    return rule === 'alt' ? hi + Math.floor(lo / 2) : hi;
+  }
+  function moveFeet(m, x1, y1, x2, y2) { return gridSteps(m, x1, y1, x2, y2) * sqFt(m); }
   function movedThisRound(state, t) { upgrade(state); return Number(state.init.moved[t.id]) || 0; }
   function isTokensTurn(state, t) { const cur = state.init.list[state.init.turn]; return !!(cur && t.sheetId && cur.sheetId === t.sheetId); }
 
@@ -436,7 +458,7 @@
   // feet between two tokens, edge to edge (next to each other = 5 ft)
   function tokenDistance(m, a, b) {
     const [x1, y1] = tokenCentre(a, m), [x2, y2] = tokenCentre(b, m);
-    const cd = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / m.grid.size;
+    const cd = gridSteps(m, x1, y1, x2, y2);
     const gap = Math.max(0, Math.round(cd - (a.size + b.size) / 2));
     const flat = (gap + 1) * sqFt(m), dz = Math.abs((a.elev || 0) - (b.elev || 0));
     return dz ? Math.max(flat, Math.round(dz / sqFt(m)) * sqFt(m)) : flat; // flying: up counts like any other direction
@@ -663,6 +685,9 @@
         if (req.ox !== undefined) m.grid.ox = clamp(req.ox, -1000, 1000); if (req.oy !== undefined) m.grid.oy = clamp(req.oy, -1000, 1000);
         if (req.show !== undefined) m.grid.show = !!req.show;
         if (req.bg && /^#[0-9a-f]{6}$/i.test(req.bg)) m.bg = req.bg;
+        if (req.unit) m.grid.unit = str(req.unit, 8); if (['5e', 'alt', 'true'].includes(req.diag)) m.grid.diag = req.diag; if (req.gridType === 'hex') m.grid.type = 'hex';
+        if (req.alpha !== undefined) m.grid.alpha = clamp(req.alpha, 0, 1); if (req.color && /^#[0-9a-f]{6}$/i.test(req.color)) m.grid.color = req.color;
+        m.order = Math.max(0, ...Object.values(state.maps).map(x => Number(x.order) || 0)) + 1;
         out.ops.push({ type: 'map.add', map: m });
         if (req.activate) out.ops.push({ type: 'map.activate', id: m.id, everyone: !!req.everyone });
         return out;
@@ -672,10 +697,18 @@
         const p = {}; const q = req.patch || {};
         if (q.name !== undefined) p.name = str(q.name, 80);
         if (q.bg !== undefined && /^#[0-9a-f]{6}$/i.test(q.bg)) p.bg = q.bg;
-        if (q.grid) { p.grid = {}; if (q.grid.size !== undefined) p.grid.size = clamp(q.grid.size, 8, 1000); if (q.grid.ft !== undefined) p.grid.ft = clamp(q.grid.ft, 1, 1000); if (q.grid.show !== undefined) p.grid.show = !!q.grid.show; if (q.grid.ox !== undefined) p.grid.ox = clamp(q.grid.ox, -1000, 1000); if (q.grid.oy !== undefined) p.grid.oy = clamp(q.grid.oy, -1000, 1000); if (q.grid.alpha !== undefined) p.grid.alpha = clamp(q.grid.alpha, 0, 1); if (q.grid.color !== undefined && /^#[0-9a-f]{6}$/i.test(q.grid.color)) p.grid.color = q.grid.color; }
+        if (q.grid) { p.grid = {}; if (q.grid.size !== undefined) p.grid.size = clamp(q.grid.size, 8, 1000); if (q.grid.ft !== undefined) p.grid.ft = clamp(q.grid.ft, 1, 1000); if (q.grid.show !== undefined) p.grid.show = !!q.grid.show; if (q.grid.ox !== undefined) p.grid.ox = clamp(q.grid.ox, -1000, 1000); if (q.grid.oy !== undefined) p.grid.oy = clamp(q.grid.oy, -1000, 1000); if (q.grid.alpha !== undefined) p.grid.alpha = clamp(q.grid.alpha, 0, 1); if (q.grid.unit !== undefined) p.grid.unit = str(q.grid.unit, 8) || 'ft'; if (q.grid.diag !== undefined) p.grid.diag = ['5e', 'alt', 'true'].includes(q.grid.diag) ? q.grid.diag : '5e'; if (q.grid.type !== undefined) p.grid.type = q.grid.type === 'hex' ? 'hex' : 'square'; if (q.grid.color !== undefined && /^#[0-9a-f]{6}$/i.test(q.grid.color)) p.grid.color = q.grid.color; }
         if (q.w !== undefined) p.w = clamp(q.w, 50, 20000); if (q.h !== undefined) p.h = clamp(q.h, 50, 20000);
+        if (q.order !== undefined) p.order = clamp(q.order, -100000, 100000); if (q.archived !== undefined) p.archived = !!q.archived;
         if (q.scaleTokens !== undefined && Number(q.scaleTokens) !== 1) p.scaleTokens = clamp(q.scaleTokens, 0.02, 50);
         out.ops.push({ type: 'map.update', id: req.id, patch: p }); return out;
+      }
+      case 'map.duplicate': {
+        if (!isGM) return deny(); const src = state.maps[req.id]; if (!src) return deny('No such map');
+        const m = clone(src); m.id = uid(); m.name = str((req.name || src.name + ' (copy)'), 80); m.archived = false;
+        m.order = Math.max(0, ...Object.values(state.maps).map(x => Number(x.order) || 0)) + 1;
+        const toks = {}; for (const t of Object.values(m.tokens)) { if (t.sheetId && state.sheets[t.sheetId] && state.sheets[t.sheetId].kind === 'pc') continue; t.id = uid(); toks[t.id] = t; } m.tokens = toks; m.tmpls = {};
+        out.ops.push({ type: 'map.add', map: m }); return out;
       }
       case 'map.delete': if (!isGM) return deny(); out.ops.push({ type: 'map.delete', id: str(req.id, 20) }); return out;
       case 'map.activate': if (!isGM) return deny(); out.ops.push({ type: 'map.activate', id: str(req.id, 20), everyone: !!req.everyone }); return out;
@@ -743,7 +776,7 @@
         if (q.effects !== undefined) p.effects = (Array.isArray(q.effects) ? q.effects : []).slice(0, 20).map(cleanEffect);
         if (q.light !== undefined) p.light = cleanLight(q.light);
         if (q.vision !== undefined) p.vision = cleanVision(q.vision);
-        if (isGM) { if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
+        if (isGM) { if (q.layer !== undefined && LAYERS.includes(q.layer)) p.layer = q.layer; if (q.hidden !== undefined) p.hidden = !!q.hidden; if (q.sheetId !== undefined) { p.sheetId = q.sheetId && state.sheets[q.sheetId] ? q.sheetId : null; p.ownerId = p.sheetId ? (state.sheets[p.sheetId].ownerId || null) : null; } }
         const moving = (p.x !== undefined && p.x !== t.x) || (p.y !== undefined && p.y !== t.y);
         if (moving && !isGM && m.fog && m.fog.mode === 'vision') { const half = t.size * m.grid.size / 2; if (crossesWall(m, t.x + half, t.y + half, (p.x ?? t.x) + half, (p.y ?? t.y) + half)) return deny('A wall is in the way'); }
         if (moving && combatOn(state) && t.sheetId && state.sheets[t.sheetId]) {
@@ -756,7 +789,7 @@
             if (state.init.rules.turnOnly && !isTokensTurn(state, t)) return deny("It's not your turn. Wait for your turn in initiative to move.");
             if (state.init.rules.limit && spd !== null && used + dist > spd) return deny('Not enough movement left this round: ' + Math.max(0, spd - used) + ' ft of ' + spd + ' ft');
           }
-          const init = clone(state.init); init.moved[t.id] = used + dist;
+          const init = clone(state.init); init.moved[t.id] = isGM && req.undo ? Math.max(0, used - dist) : used + dist; // the DM's undo gives the movement back
           out.ops.push({ type: 'token.update', mapId: req.mapId, id: req.id, patch: p }, { type: 'init.set', init });
           return out;
         }
@@ -1425,7 +1458,7 @@
 
   root.TF = { uid, code, clone, roll, rollToText, critDice, d20, EDITIONS, ABILS, ABIL_NAMES, SKILLS, CLASSES, HIT_DIE, CASTER, DAMAGE_TYPES, MASTERY, SLOTS, XP_LEVELS,
     mod, crNum, profBonus, skillsOf, findSkill, initOrder, profFromLevel, profFromCR, abilScore, abilMod, exhaustion, saveBonus, skillRank, skillBonus, checkBonus, initBonus, passive, speedOf, hpMax, spellDC, spellAttack, slotsFor, hpStatus, attackInfo, parseRange,
-    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, templateHits, pointInTemplate, encounterDifficulty, crXP, CR_XP, DRAW_KINDS, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
+    blankSheet, MOVE_MODES, SPEED_FX, speedList, baseSpeed, parseSpeeds, templateHits, pointInTemplate, gridSteps, gridKind, diagRule, gridUnit, hexCentre, hexCube, HEX_K, LAYERS, encounterDifficulty, crXP, CR_XP, DRAW_KINDS, DEFAULT_MODS, CONDITIONS, cleanModValue, UNARMED, tokenDistance, newCampaign, newMap, upgrade, apply, combatOn, tokenSpeed, moveFeet, sqFt, movedThisRound, isTokensTurn,
     canSeeEntry, journalView, journalDiff, handleRequest, viewFor, canSeeMsg, opsFor, sanitizeSheet, sanitizeToken, damageScale, takeDamage,
     mapFor, blockingWalls, crossesWall, visibilityPolygon, darkvisionOf, blankFog,
     cleanAnnounce, esc, mdToHtml, cleanBrewText, plain, parseBrew, brewId, fromBrewMonster, fromSRDMonster, srdToMarkdown, attackFromText, importSheet, importSheets, fromRoll20, isImg };

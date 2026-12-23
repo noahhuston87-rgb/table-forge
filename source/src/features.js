@@ -2029,7 +2029,7 @@
   // vision: white where the viewers can see now; 'dim' = seen, but only in dim light or by darkvision
   function visionMasks(m, asPlayers, live) {
     const f = m.fog; const vs = viewers(m, asPlayers); const lights = Object.values(m.tokens).filter(t => t.light);
-    const pos = t => { const d = live && drag && drag.id === t.id ? [snap(drag.x, m.grid.size, m.grid.ox), snap(drag.y, m.grid.size, m.grid.oy)] : [t.x, t.y]; return d; };
+    const pos = t => { const d = live && drag && drag.id === t.id ? (q => [q.x, q.y])(snapTok(m, drag.x, drag.y, t)) : [t.x, t.y]; return d; };
     const key = [m.id, m.w, m.h, f.light, asPlayers, m.walls.length, m.walls.filter(w => w.door && w.open).map(w => w.id).join(','), m.walls.length ? m.walls[m.walls.length - 1].id : '',
       vs.map(t => t.id + ':' + pos(t) + ':' + t.size + ':' + JSON.stringify(t.vision || 0) + ':' + darkFt(m, t)).join(';'), lights.map(t => t.id + ':' + pos(t) + ':' + t.light.bright + '/' + t.light.dim).join(';')].join('|');
     if (fogC.visKey === key && fogC.vis) return fogC;
@@ -2619,3 +2619,199 @@
       ['action', 'bonus', 'reaction', 'legendary'].map(k => { const fs = s.features.filter(f => f.kind === k); return fs.length ? (k === 'action' ? '' : '<h3>' + ({ bonus: 'Bonus Actions', reaction: 'Reactions', legendary: 'Legendary Actions' })[k] + '</h3>') + fs.map(f => '<p><b><i>' + N.esc(f.name) + '.</i></b> ' + N.esc(f.text) + '</p>').join('') : ''; }).join('');
     m.append(box, isGM() ? el('div', { class: 'row', style: 'margin-top:10px' }, el('button', { class: 'ghost', text: '📦 Save to my library', onclick: async () => { const it = { id: N.uid(), kind: 'npc', name: s.name, folder: vaultFolder || '', sheet: N.clone(s), look: null, savedAt: Date.now() }; await vaultPut(it); toast('📦 Saved  + s.name +  to your library'); } }), el('div', { class: 'grow' }), el('button', { class: 'primary', text: '+ Add to game', onclick: () => { addMonster(N.clone(s), false); closeModal(); } }), activeMap() ? el('button', { class: 'pink', text: '+ Add & place on map', onclick: () => { addMonster(N.clone(s), true); closeModal(); } }) : null) : null);
   }
+
+  // =====================================================================
+  // MAP BAR (Roll20-style page bar), LAYERS, HOVER CARD, UNDO, GAME MENU, CONTROLS
+  // =====================================================================
+
+  // ---------- DM undo / redo (Ctrl+Z / Ctrl+Y) ----------
+  const undoStack = [], redoStack = []; let undoing = false, undoOpen = null;
+  const tokKeys = ['x', 'y', 'size', 'name', 'color', 'img', 'rot', 'flip', 'conds', 'hidden', 'layer', 'aura', 'elev', 'effects', 'light', 'vision', 'face', 'move'];
+  function undoRecord(req, ops) {
+    if (undoing || !isGM() || !S) return;
+    const inv = [];
+    for (const op of ops) {
+      const m = S.maps[op.mapId];
+      if (op.type === 'token.update' && m && m.tokens[op.id]) { const t = m.tokens[op.id]; const back = {}; for (const k of Object.keys(op.patch)) if (tokKeys.includes(k)) back[k] = N.clone(t[k] === undefined ? null : t[k]); if (Object.keys(back).length) inv.push({ type: 'token.update', mapId: op.mapId, id: op.id, patch: back, undo: true }); }
+      else if (op.type === 'token.add') inv.push({ type: 'token.delete', mapId: op.mapId, id: op.token.id });
+      else if (op.type === 'token.delete' && m && m.tokens[op.id]) inv.push({ type: 'token.add', mapId: op.mapId, token: N.clone(m.tokens[op.id]) });
+      else if (op.type === 'draw.add') inv.push({ type: 'draw.delete', mapId: op.mapId, ids: [op.d.id] });
+      else if (op.type === 'draw.delete' && m) for (const d of (m.drawings || []).filter(x => op.ids.includes(x.id))) inv.push({ type: 'draw.add', mapId: op.mapId, d: N.clone(d) });
+      else if (op.type === 'tmpl.set' && m) { const ex = (m.tmpls || {})[op.t.id]; inv.push(ex ? { type: 'tmpl.set', mapId: op.mapId, t: N.clone(ex) } : { type: 'tmpl.delete', mapId: op.mapId, id: op.t.id }); }
+      else if (op.type === 'tmpl.delete' && m && (m.tmpls || {})[op.id]) inv.push({ type: 'tmpl.set', mapId: op.mapId, t: N.clone(m.tmpls[op.id]) });
+    }
+    if (!inv.length) return;
+    // actions sent together (a group drag, a multi-delete) undo together
+    if (undoOpen && Date.now() - undoOpen.at < 60) { undoOpen.inv = inv.concat(undoOpen.inv); undoOpen.redo.push(N.clone(req)); return; }
+    undoOpen = { at: Date.now(), inv, redo: [N.clone(req)], label: req.type };
+    undoStack.push(undoOpen); if (undoStack.length > 60) undoStack.shift(); redoStack.length = 0;
+  }
+  const UNDO_WORDS = { 'token.update': 'token change', 'token.delete': 'delete', 'token.add': 'new token', 'draw.add': 'drawing', 'draw.delete': 'rubbed-out drawing', 'tmpl.set': 'spell area', 'tmpl.delete': 'removed spell area' };
+  function doUndo(redo) {
+    if (!isGM()) return toast('Only the DM can undo', true);
+    const from = redo ? redoStack : undoStack, to = redo ? undoStack : redoStack; const e = from.pop(); undoOpen = null;
+    if (!e) return toast(redo ? 'Nothing to redo' : 'Nothing to undo');
+    undoing = true; try { for (const r of (redo ? e.redo : e.inv)) request(r); } finally { undoing = false; }
+    to.push(e); toast((redo ? '↷ Redone: ' : '↶ Undone: ') + (UNDO_WORDS[e.label] || e.label.replace('.', ' ')));
+  }
+
+  // ---------- layers (DM): map pictures under the tokens, the token layer, a DM-only layer ----------
+  let curLayer = 'tokens';
+  const LAYER_INFO = [['map', '🗺 Map', 'Pictures under the tokens: tables, rugs, extra map pieces'], ['tokens', '♟ Tokens', 'Characters, monsters and things the players see'], ['gm', '🔒 DM only', 'Notes and tokens only you can see']];
+  function setLayer(L) { curLayer = L; selSet.clear(); selected = null; renderLayerBar(); renderTokenHud(); draw(); }
+  function renderLayerBar() {
+    const bar = $('#layerbar'); if (!bar) return; const show = !!(S && isGM() && activeMap()); bar.classList.toggle('hidden', !show); if (!show) return; bar.textContent = '';
+    bar.append(el('span', { class: 'lb-cap', text: 'Layer' }), ...LAYER_INFO.map(([k, l, t]) => el('button', { class: 'small' + (curLayer === k ? ' on' : ''), text: l, title: t + ' (L switches)', 'aria-pressed': String(curLayer === k), onclick: () => setLayer(k) })));
+    if (curLayer === 'map') bar.append(el('button', { class: 'small primary', text: '＋ Picture', title: 'Add a picture to the map layer', onclick: addMapPicture }));
+    if (curLayer === 'gm') bar.append(el('button', { class: 'small', text: '＋ Note token', title: 'A marker only you can see', onclick: () => { const m = activeMap(); const w = toWorld(W / 2, H / 2); const q = snapTok(m, w.x - m.grid.size / 2, w.y - m.grid.size / 2); request({ type: 'token.add', mapId: m.id, token: { name: 'DM note', color: '#9b4dff', x: q.x, y: q.y, layer: 'gm' } }); } }));
+  }
+  function addMapPicture() {
+    const m = activeMap(); if (!m) return;
+    pickImage(2048, (url, w, h, name) => { const g = m.grid.size; const size = Math.max(1, Math.min(10, Math.round(Math.max(w, h) / 200))); const c = toWorld(W / 2, H / 2); const p = size * g;
+      const q = snapTok(m, c.x - p / 2, c.y - p / 2); request({ type: 'token.add', mapId: m.id, token: { name: (name || 'Picture').replace(/\.[^.]+$/, ''), img: url, x: q.x, y: q.y, size, layer: 'map', color: '#888888' } }); toast('Picture added to the map layer. Drag to place it; right-click to resize.'); });
+  }
+  function drawMapPic(t, m, v) {
+    const p = tokenPx(t, m); const sp = shownPos(t, m); const im = getImg(t.img);
+    const ar = im && im.naturalWidth ? im.naturalHeight / im.naturalWidth : 1; const w = p, h = p * ar;
+    ctx.save(); if (isGM() && curLayer !== 'map') ctx.globalAlpha = 0.9;
+    const rot = (t.rot || 0) * Math.PI / 180; ctx.translate(sp.x + w / 2, sp.y + h / 2); if (rot) ctx.rotate(rot); if (t.flip) ctx.scale(-1, 1);
+    if (im) ctx.drawImage(im, -w / 2, -h / 2, w, h); else { ctx.fillStyle = t.color + '66'; ctx.fillRect(-w / 2, -h / 2, w, h); }
+    if (isGM() && curLayer === 'map' && (selSet.has(t.id) || selected === t.id)) { ctx.strokeStyle = TH.t; ctx.lineWidth = 2 / v.z; ctx.setLineDash([6 / v.z, 4 / v.z]); ctx.strokeRect(-w / 2, -h / 2, w, h); }
+    ctx.restore();
+  }
+
+  // ---------- hover card on tokens ----------
+  let hoverT = null, hoverTimer = null;
+  function hideHover() { clearTimeout(hoverTimer); hoverTimer = null; hoverT = null; const c = $('#hovercard'); if (c) c.classList.add('hidden'); }
+  function hoverAt(e, t) {
+    if (!LS.get('tf-hovercard', true) || drag || pan || selBox || (ruler && ruler.active) || !t || t.layer === 'map') return hideHover();
+    if (hoverT === t.id) { placeHover(e); return; }
+    hideHover(); hoverT = t.id; const sx = e.offsetX, sy = e.offsetY;
+    hoverTimer = setTimeout(() => { if (hoverT === t.id) showHover(t, { offsetX: sx, offsetY: sy }); }, 350);
+  }
+  function placeHover(e) { const c = $('#hovercard'); if (!c || c.classList.contains('hidden')) return; const st = $('#stage').getBoundingClientRect(); let x = e.offsetX + 18, y = e.offsetY + 14; if (x + c.offsetWidth > st.width - 8) x = e.offsetX - c.offsetWidth - 14; if (y + c.offsetHeight > st.height - 8) y = st.height - c.offsetHeight - 8; c.style.left = x + 'px'; c.style.top = Math.max(8, y) + 'px'; }
+  function showHover(t, e) {
+    const m = activeMap(); const c = $('#hovercard'); if (!m || !c || !m.tokens[t.id]) return; t = m.tokens[t.id];
+    const sh = t.sheetId && S.sheets[t.sheetId]; const E = ED(); const seeHp = isGM() || (sh && sh.ownerId === me.id);
+    const mine = myTokenOnMap(); const dist = mine && mine.id !== t.id ? N.tokenDistance(m, mine, t) : null;
+    c.textContent = '';
+    c.append(el('div', { class: 'hc-top' }, el('b', { text: t.name || (sh && sh.name) || 'Token' }), dist != null ? el('span', { class: 'dim', text: dist + ' ' + N.gridUnit(m) + ' from ' + (mine.name || 'you') }) : null));
+    if (sh) {
+      const max = N.hpMax(sh, E), cur = sh.hp.cur; const st = N.hpStatus(sh, E);
+      if (seeHp) { const pct = Math.max(0, Math.min(100, max ? cur / max * 100 : 0)); c.append(el('div', { class: 'hc-bar' }, el('i', { style: 'width:' + pct + '%;background:' + (pct > 50 ? 'var(--green)' : pct > 25 ? 'var(--t)' : 'var(--red)') }))); }
+      c.append(el('div', { class: 'hc-line', text: (seeHp ? 'HP ' + cur + ' / ' + max + (sh.hp.temp ? ' (+' + sh.hp.temp + ' temp)' : '') : st.label) + (seeHp || isGM() ? ' · AC ' + sh.ac : '') + (N.tokenSpeed(S, t) != null ? ' · ' + N.tokenSpeed(S, t) + ' ft' : '') }));
+    }
+    const chips = [];
+    for (const k of (t.conds || [])) { const cd = N.CONDITIONS.find(x => x[0] === k); chips.push(el('span', { class: 'hc-chip', text: (cd ? cd[2] + ' ' + cd[1] : k) })); }
+    for (const ef of (t.effects || [])) chips.push(el('span', { class: 'hc-chip fx', text: '✨ ' + ef.name + (ef.rounds > 0 ? ' · ' + ef.rounds + ' round' + (ef.rounds === 1 ? '' : 's') : '') }));
+    if (t.elev) chips.push(el('span', { class: 'hc-chip', text: (t.elev > 0 ? '↑ ' : '↓ ') + Math.abs(t.elev) + ' ft' }));
+    if (isGM() && t.hidden) chips.push(el('span', { class: 'hc-chip', text: '🙈 hidden' })); if (isGM() && t.layer === 'gm') chips.push(el('span', { class: 'hc-chip', text: '🔒 DM layer' }));
+    if (chips.length) c.append(el('div', { class: 'hc-chips' }, ...chips));
+    if (sh) c.append(el('div', { class: 'hc-foot dim', text: 'Double-click to open the sheet' }));
+    c.classList.remove('hidden'); placeHover(e);
+  }
+  cv.addEventListener('pointermove', e => { if (e.pointerType === 'touch' || !S || !activeMap()) return; const w = toWorld(e.offsetX, e.offsetY); hoverAt(e, tool === 'move' || tool === 'target' ? hitToken(w.x, w.y) : null); });
+  cv.addEventListener('pointerleave', hideHover); cv.addEventListener('pointerdown', hideHover); cv.addEventListener('wheel', hideHover, { passive: true });
+
+  // ---------- Game ▾ menu ----------
+  { const btn = $('#gameBtn'), menu = $('#gameMenu');
+    const close = () => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); };
+    btn.onclick = e => { e.stopPropagation(); const open = menu.classList.contains('hidden'); menu.classList.toggle('hidden', !open); btn.setAttribute('aria-expanded', String(open)); };
+    menu.addEventListener('click', e => { if (e.target.closest('.gm-item') && e.target.closest('#webBtn') == null) close(); });
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('.gamemenu-wrap')) close(); });
+    $('#connBtn').onclick = () => openConnection(); $('#keysBtn').onclick = () => openShortcuts(); }
+
+  // ---------- controls & shortcuts (press ?) ----------
+  function openShortcuts() {
+    const md = modal('⌨ Controls'); const k = (...keys) => el('span', null, ...keys.map(x => el('kbd', { text: x })));
+    const row = (what, how) => el('div', { class: 'kb-row' }, el('span', { text: what }), how);
+    const col = (title, rows) => el('div', { class: 'kb-col' }, el('div', { class: 'section-h', text: title }), ...rows);
+    md.append(el('div', { class: 'kb-grid' },
+      col('Map', [row('Pan', el('span', null, k('Space'), ' + drag, or right-drag')), row('Zoom', el('span', null, k('+'), k('−'), ' or the wheel')), row('Fit the whole map', el('span', null, k('0'), ' or click the %')), row('Measure', el('span', null, k('R'), ' (ruler)')), row('Ping a spot', el('span', null, k('Alt'), ' + click')), row('Waypoint while measuring', k('Space'))]),
+      col('Tokens', [row('Select several', el('span', null, 'drag a box, or ', k('Shift'), '-click')), row('Nudge one square', k('←', '→', '↑', '↓')), row('Waypoint while dragging', k('Space')), row('Rotate / flip', k('Q', 'E', 'F')), row('Open the sheet', el('span', { text: 'double-click' })), row('Token menu', el('span', { text: 'right-click' }))]),
+      isGM() ? col('DM only', [row('Undo', k('Ctrl', 'Z')), row('Redo', k('Ctrl', 'Y')), row('Delete selection', k('Del')), row('Switch layer', k('L')), row('Hide / show token', k('H')), row('Move players', el('span', { text: 'drag ▼ Players in the map bar' }))]) : null,
+      col('Chat', [row('Whisper', el('span', { class: 'mono', text: '/w Name message' })), row('Roll', el('span', { class: 'mono', text: '/r 1d20+5' })), row('Close windows', k('Esc'))])),
+      el('label', { class: 'row', style: 'margin-top:10px;font-size:.85rem' }, el('input', { type: 'checkbox', checked: LS.get('tf-hovercard', true), onchange: e => LS.set('tf-hovercard', e.target.checked) }), 'Show a token card when the mouse rests on a token'));
+  }
+  document.addEventListener('keydown', e => {
+    if (!S || !$('#table') || $('#table').classList.contains('hidden') || (e.target.matches && e.target.matches('input,textarea,select,[contenteditable]'))) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z')) { if ($('#overlay') || $('.notewin:focus-within')) return; e.preventDefault(); doUndo(e.shiftKey); return; }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { if ($('#overlay')) return; e.preventDefault(); doUndo(true); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || $('#overlay')) return;
+    if (e.key === '?') { e.preventDefault(); openShortcuts(); return; }
+    if (e.key === '0') { fitView(true); return; }
+    if ((e.key === 'r' || e.key === 'R') && !drag) { const b = $('#tools button[data-tool=ruler]'); if (b) b.click(); return; }
+    if ((e.key === 'l' || e.key === 'L') && isGM()) { const i = LAYER_INFO.findIndex(x => x[0] === curLayer); setLayer(LAYER_INFO[(i + 1) % 3][0]); toast('Layer: ' + LAYER_INFO[(i + 1) % 3][1]); return; }
+    if ((e.key === 'h' || e.key === 'H') && isGM() && (selected || selSet.size) && activeMap()) { const m = activeMap(); for (const id of new Set([...selSet, selected].filter(Boolean))) { const t = m.tokens[id]; if (t) request({ type: 'token.update', mapId: m.id, id, patch: { hidden: !t.hidden } }); } return; }
+  });
+  function keysTipOnce() { if (LS.get('tf-tip-keys', false)) return; LS.set('tf-tip-keys', true); setTimeout(() => toast('Tip: press ? to see all controls and shortcuts'), 1500); }
+
+  // ---------- players moved to another map: a short fade ----------
+  function movedFade(name) {
+    const f = $('#mapfade'); if (!f) return; f.querySelector('b').textContent = name || 'another map';
+    f.classList.remove('hidden', 'go'); void f.offsetWidth; f.classList.add('go'); clearTimeout(movedFade.t); movedFade.t = setTimeout(() => f.classList.add('hidden'), 1900);
+  }
+
+  // ---------- the map bar (DM) ----------
+  const sortedMaps = () => Object.values(S.maps).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.name).localeCompare(b.name));
+  const thumbStyle = m => m.img ? 'background-image:url("' + m.img.replace(/"/g, '%22') + '")' : 'background:' + (m.bg || '#2b2418');
+  function renderMapBar() {
+    const bar = $('#mapbar'); if (!bar) return; const show = !!(S && isGM()); bar.classList.toggle('hidden', !show); $('#stage').classList.toggle('has-mapbar', show && LS.get('tf-mapbar', true)); if (!show) return;
+    const open = LS.get('tf-mapbar', true); bar.classList.toggle('closed', !open); bar.textContent = '';
+    const toggle = el('button', { class: 'small ghost mb-toggle', text: open ? '▴' : '🗺 Maps ▾', title: open ? 'Hide the map bar' : 'Show the map bar', 'aria-expanded': String(open), onclick: () => { LS.set('tf-mapbar', !open); renderMapBar(); renderLayerBar(); } });
+    if (!open) { bar.append(toggle); return; }
+    const players = Object.values(S.players).filter(p => p.id !== S.gmId);
+    const split = id => players.filter(p => (S.playerMaps || {})[p.id] === id && S.maps[id]);
+    const onMain = players.filter(p => !(S.playerMaps || {})[p.id] || !S.maps[(S.playerMaps || {})[p.id]]);
+    const viewing = activeMap() && activeMap().id;
+    const list = el('div', { class: 'mb-list', role: 'list' });
+    for (const m of sortedMaps().filter(x => !x.archived)) {
+      const main = m.id === S.activeMapId;
+      const card = el('div', { class: 'mb-card' + (main ? ' main' : '') + (viewing === m.id ? ' viewing' : ''), role: 'listitem', draggable: 'true', title: m.name + ' · click to look at it (players stay where they are)', tabindex: '0' });
+      const thumb = el('div', { class: 'mb-thumb', style: thumbStyle(m) },
+        el('button', { class: 'mb-gear', title: 'Map settings', 'aria-label': 'Settings for ' + m.name, onclick: ev => { ev.stopPropagation(); openMapSetup({ map: m }); } }, '⚙'),
+        viewing === m.id ? el('span', { class: 'mb-eye', text: '👁 viewing' }) : null);
+      if (main) { const rib = el('div', { class: 'mb-ribbon', draggable: 'true', title: 'Drag onto another map to move everyone there', text: '▼ Players (' + onMain.length + ')' });
+        rib.addEventListener('dragstart', ev => { ev.stopPropagation(); ev.dataTransfer.setData('text/plain', 'players'); ev.dataTransfer.effectAllowed = 'move'; }); thumb.append(rib); }
+      const chips = el('div', { class: 'mb-chips' }, ...split(m.id).map(p => { const c = el('span', { class: 'mb-chip', draggable: 'true', style: 'border-color:' + p.color, title: 'Drag ' + p.name + ' onto another map', text: p.name });
+        c.addEventListener('dragstart', ev => { ev.stopPropagation(); ev.dataTransfer.setData('text/plain', 'player:' + p.id); }); return c; }));
+      card.append(thumb, chips, el('div', { class: 'mb-name', text: m.name }));
+      card.onclick = () => { gmView = m.id; fitView(false); renderAll(); toolPanel(); };
+      card.onkeydown = ev => { if (ev.key === 'Enter') card.onclick(); };
+      card.addEventListener('contextmenu', ev => { ev.preventDefault(); mapMenu(m, ev.clientX, ev.clientY); });
+      card.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/plain', 'map:' + m.id); });
+      card.addEventListener('dragover', ev => { ev.preventDefault(); card.classList.add('drop'); });
+      card.addEventListener('dragleave', () => card.classList.remove('drop'));
+      card.addEventListener('drop', ev => { ev.preventDefault(); card.classList.remove('drop'); dropOnMap(ev.dataTransfer.getData('text/plain'), m); });
+      list.append(card);
+    }
+    // the players who are on their own map but not on any shown map, plus a hint for an empty game
+    list.append(el('button', { class: 'mb-card mb-new', title: 'New map', 'aria-label': 'New map', onclick: ev => newMapMenu(ev.currentTarget) }, el('div', { class: 'mb-thumb plus', text: '+' }), el('div', { class: 'mb-name', text: 'New map' })));
+    const arch = sortedMaps().filter(x => x.archived);
+    bar.append(toggle, list, el('div', { class: 'mb-side' },
+      el('div', { class: 'dim', text: 'Drag ▼ Players to move everyone · drag a name to move one player' }),
+      arch.length ? el('button', { class: 'small ghost', text: '🗄 ' + arch.length + ' archived', onclick: ev => archiveMenu(ev.currentTarget) }) : null));
+  }
+  function dropOnMap(what, m) {
+    if (!what) return;
+    if (what === 'players') { request({ type: 'map.activate', id: m.id, everyone: true }); gmView = m.id; toast('Everyone moved to ' + m.name); return; }
+    if (what.startsWith('player:')) { const pid = what.slice(7); const p = S.players[pid]; request({ type: 'player.map', pid, mapId: m.id === S.activeMapId ? null : m.id }); toast((p ? p.name : 'Player') + ' moved to ' + m.name); return; }
+    if (what.startsWith('map:')) { const id = what.slice(4); if (id === m.id) return; const list = sortedMaps().filter(x => !x.archived && x.id !== id); const at = list.findIndex(x => x.id === m.id); list.splice(at, 0, S.maps[id]);
+      list.forEach((x, i) => { if ((Number(x.order) || 0) !== i + 1) request({ type: 'map.update', id: x.id, patch: { order: i + 1 } }); }); }
+  }
+  function popAt(x, y, items) { $$('.popover').forEach(p => p.remove()); const pop = el('div', { class: 'popover mb-pop', role: 'menu' }, ...items.filter(Boolean).map(([l, fn, cls]) => el('button', { class: 'small ghost ' + (cls || ''), role: 'menuitem', text: l, onclick: () => { pop.remove(); fn(); } })));
+    document.body.append(pop); pop.style.left = Math.min(x, innerWidth - pop.offsetWidth - 8) + 'px'; pop.style.top = Math.min(y, innerHeight - pop.offsetHeight - 8) + 'px';
+    setTimeout(() => document.addEventListener('pointerdown', function off(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', off); } }), 0); }
+  function mapMenu(m, x, y) {
+    popAt(x, y, [
+      m.id === S.activeMapId ? null : ['⭐ Move everyone here', () => dropOnMap('players', m)],
+      ['⚙ Settings…', () => openMapSetup({ map: m })],
+      ['✎ Rename…', () => askText('Rename map', m.name, v => { if (v && v.trim()) request({ type: 'map.update', id: m.id, patch: { name: v.trim() } }); })],
+      ['⧉ Duplicate', () => request({ type: 'map.duplicate', id: m.id })],
+      m.id === S.activeMapId ? null : ['🗄 Archive', () => request({ type: 'map.update', id: m.id, patch: { archived: true } })],
+      ['✕ Delete…', () => askConfirm('Delete map "' + m.name + '"?', 'Its tokens are deleted too.', 'Delete', () => request({ type: 'map.delete', id: m.id })), 'danger']]);
+  }
+  function newMapMenu(btn) { const r = btn.getBoundingClientRect(); const q = LS.get('tf-map-quality', 4096);
+    popAt(r.left, r.bottom + 4, [['⬆ Upload a map picture…', () => pickImage(q, (url, w, h, name) => openMapSetup({ name: name.replace(/\.[^.]+$/, ''), img: url, w, h }))], ['＋ Blank map…', () => openMapSetup({ name: 'Blank map' })]]); }
+  function archiveMenu(btn) { const r = btn.getBoundingClientRect();
+    popAt(r.left - 120, r.bottom + 4, sortedMaps().filter(x => x.archived).map(m => ['↩ Restore "' + m.name + '"', () => request({ type: 'map.update', id: m.id, patch: { archived: false } })])); }

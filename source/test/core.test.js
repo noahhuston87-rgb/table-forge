@@ -193,4 +193,22 @@ t('spell areas, saves, effects that count down, concentration, awards, whispers,
   // flying: 30 ft up counts as 30 ft away
   const a = { x: 0, y: 0, size: 1, elev: 30 }, b = { x: 70, y: 0, size: 1, elev: 0 }; assert.strictEqual(T.tokenDistance(M(), a, b), 30);
 });
+t('grid rules: diagonals, hexes, units, map copies, layers', () => {
+  const st = T.newCampaign('G', 'gm', 'Dana'); const gm = { id: 'gm', isGM: true };
+  let r = T.handleRequest(st, { type: 'map.add', name: 'A', w: 700, h: 700, grid: 70 }, gm); r.ops.forEach(o => T.apply(st, o)); const m = Object.values(st.maps)[0];
+  assert.strictEqual(T.moveFeet(m, 0, 0, 210, 210), 15);           // 5e: every diagonal 5 ft
+  m.grid.diag = 'alt'; assert.strictEqual(T.moveFeet(m, 0, 0, 210, 210), 20); // 5-10-5
+  m.grid.diag = 'true'; assert.strictEqual(T.moveFeet(m, 0, 0, 210, 210), 20); // 4.24 squares → 4
+  m.grid.diag = '5e'; m.grid.type = 'hex';
+  const a = T.hexCentre(m, 35, 35), b = T.hexCentre(m, 35 + 70 * 3, 35);
+  assert.strictEqual(T.gridSteps(m, a.x, a.y, b.x, b.y), 3);
+  r = T.handleRequest(st, { type: 'map.update', id: m.id, patch: { grid: { unit: 'm', diag: 'alt', type: 'square' }, archived: true, order: 4 } }, gm); r.ops.forEach(o => T.apply(st, o));
+  assert.strictEqual(T.gridUnit(m), 'm'); assert.strictEqual(m.grid.diag, 'alt'); assert.strictEqual(m.archived, true); assert.strictEqual(m.order, 4);
+  r = T.handleRequest(st, { type: 'token.add', mapId: m.id, token: { name: 'Table', x: 0, y: 0, layer: 'map' } }, gm); r.ops.forEach(o => T.apply(st, o));
+  const tk = Object.values(m.tokens)[0]; assert.strictEqual(tk.layer, 'map');
+  r = T.handleRequest(st, { type: 'token.update', mapId: m.id, id: tk.id, patch: { layer: 'gm' } }, gm); r.ops.forEach(o => T.apply(st, o)); assert.strictEqual(tk.layer, 'gm');
+  r = T.handleRequest(st, { type: 'map.duplicate', id: m.id }, gm); r.ops.forEach(o => T.apply(st, o));
+  const copy = Object.values(st.maps).find(x => x.id !== m.id); assert.ok(/copy/.test(copy.name)); assert.strictEqual(Object.keys(copy.tokens).length, 1); assert.notStrictEqual(Object.keys(copy.tokens)[0], tk.id);
+  assert.ok(T.handleRequest(st, { type: 'map.duplicate', id: m.id }, { id: 'p1', isGM: false }).error);
+});
 console.log(n + ' tests passed');

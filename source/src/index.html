@@ -80,13 +80,20 @@
     <button id="leaveBtn" class="small ghost" title="Back to home">⟵</button>
     <div class="title" id="campTitle">—</div>
     <div class="status"><span class="dot" id="netDot"></span><span id="netText">offline</span><span class="sig hidden" id="netSig" title="Connection quality"><span class="bars"><i></i><i></i><i></i><i></i></span><b class="ms"></b></span></div>
-    <button id="inviteBtn" class="small primary hidden">Invite players</button><button id="accountBtn" class="small hidden">👤 Guest</button><button id="usersBtn" class="small hidden" title="Users: set up a user for each player and give them characters (like Foundry)">👥</button>
-    <button id="webBtn" class="small hidden" title="Let players join from a web browser or phone with a link">🌐 Web: off</button>
+    <button id="accountBtn" class="small hidden">👤 Guest</button>
+    <div class="gamemenu-wrap"><button id="gameBtn" class="small primary hidden" aria-haspopup="true" aria-expanded="false" title="Invite players, users, web joining, backups">🎲 Game ▾</button>
+      <div id="gameMenu" class="gamemenu hidden" role="menu">
+        <button id="inviteBtn" class="gm-item hidden">✉ Invite players…</button>
+        <button id="usersBtn" class="gm-item hidden" title="Users: set up a user for each player and give them characters (like Foundry)">👥 Users &amp; logins…</button>
+        <button id="webBtn" class="gm-item hidden" title="Let players join from a web browser or phone with a link">🌐 Web: off</button>
+        <button id="backupBtn" class="gm-item hidden" title="Backups: download one, or turn on automatic backups to a folder">💾 Backups…</button>
+        <button id="connBtn" class="gm-item">📶 Connection…</button>
+        <button id="keysBtn" class="gm-item">⌨ Controls &amp; shortcuts <span class="dim">?</span></button>
+      </div></div>
     <div class="grow"></div>
     <button id="announceBtn" class="small pink hidden" title="Send pictures and text to everyone's screen">📣 Announce</button>
     <div id="people"></div>
     <button id="audioBtn" class="small" title="Music and sound volume">🔊</button>
-    <button id="backupBtn" class="small ghost hidden" title="Backups: download one, or turn on automatic backups to a folder">Backup</button>
     <button id="settingsBtn" class="small" title="Settings: themes, colours, text size">⚙</button>
   </div>
   <div id="tools">
@@ -106,7 +113,11 @@
     <div id="maphint"></div>
     <div id="nowplaying" class="hidden"></div>
     <div id="tokenhud" class="hidden"></div>
-    <div id="zoomctl"><button class="small" id="zoomOut">−</button><button class="small" id="zoomIn">+</button></div>
+    <div id="zoomctl"><button class="small" id="zoomOut" aria-label="Zoom out" title="Zoom out (−)">−</button><button class="small" id="zoomPct" title="Fit the whole map">100%</button><button class="small" id="zoomIn" aria-label="Zoom in" title="Zoom in (+)">+</button></div>
+    <div id="mapbar" class="hidden"></div>
+    <div id="layerbar" class="hidden"></div>
+    <div id="hovercard" class="hidden" aria-hidden="true"></div>
+    <div id="mapfade" class="hidden"><div><small>The DM moved you to</small><b></b></div></div>
   </div>
   <div id="splitter" title="Drag to resize"></div>
   <div id="side">

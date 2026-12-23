@@ -19,7 +19,7 @@ const shots = process.env.SHOTS || '/tmp/tfshots';
   // the DM makes a character, then users
   await gm.click('#tabs button[data-tab=sheets]'); await gm.click('#sheetsPane button:has-text("New")'); await gm.waitForSelector('.sheet'); await sleep(300);
   await gm.fill('.dname', 'Thorin'); await gm.press('.dname', 'Tab'); await sleep(300); await gm.click('.sheet button:has-text("close")'); await sleep(200);
-  await gm.click('#usersBtn'); await gm.waitForSelector('.users-body');
+  await gm.click('#gameBtn'); await gm.click('#usersBtn'); await gm.waitForSelector('.users-body');
   await gm.fill('.users-body input[placeholder^="User name"]', 'Sam'); await gm.fill('.users-body input[placeholder^="Password"]', 'dragon'); await gm.click('.users-body button:has-text("Add user")'); await sleep(900);
   await gm.fill('.users-body input[placeholder^="User name"]', 'Kim'); await gm.click('.users-body button:has-text("Add user")'); await sleep(300);
   const v = await gm.$eval('.usercard-dm:has-text("Sam") select', s => [...s.options].find(o => /^Thorin/.test(o.text)).value); await gm.selectOption('.usercard-dm:has-text("Sam") select', v); await sleep(400);
@@ -55,7 +55,7 @@ const shots = process.env.SHOTS || '/tmp/tfshots';
   await p2.evaluate(() => localStorage.removeItem('tf-logins'));
   const p3 = await join('uTABLET03', 'K'); await p3.waitForSelector('.usercard'); await p3.click('.usercard:has-text("Kim")'); await p3.waitForFunction(() => /Kim/.test(document.querySelector('#accountBtn').textContent), null, { timeout: 8000 });
   // 5. the DM turns guests off: the picker has no guest button
-  await gm.click('#usersBtn'); await gm.uncheck('.users-body input[type=checkbox]'); await gm.keyboard.press('Escape');
+  await gm.click('#gameBtn'); await gm.click('#usersBtn'); await gm.uncheck('.users-body input[type=checkbox]'); await gm.keyboard.press('Escape');
   const p4 = await join('uPHONE004', 'New'); await p4.waitForSelector('.usercard'); await sleep(200); if (await p4.$('.modal button:has-text("guest")')) throw new Error('guest button shown when guests are off');
   if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
   console.log('users test passed');

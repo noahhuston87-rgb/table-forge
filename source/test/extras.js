@@ -72,7 +72,7 @@ const shots = process.env.SHOTS || '/tmp/tfshots';
   const w = (await st(gm)).chat.find(c => c.text === 'I pocket the gem'); if (!w || !w.whisper) throw new Error('whisper missing');
   await gm.click('#tabs button[data-tab=chat]'); await sleep(200); if (!(await gm.$('.msg.whisper'))) throw new Error('whisper not styled');
   // 8. backups window opens
-  await gm.click('#backupBtn'); await gm.waitForSelector('.bk-body'); await sleep(300); await gm.screenshot({ path: shots + '/backups.png' });
+  await gm.click('#gameBtn'); await gm.click('#backupBtn'); await gm.waitForSelector('.bk-body'); await sleep(300); await gm.screenshot({ path: shots + '/backups.png' });
   if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
   console.log('extras test passed');
   await browser.close();

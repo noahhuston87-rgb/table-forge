@@ -823,3 +823,113 @@ body.shape-comic h2,body.shape-comic .logo{transform:rotate(-1.5deg)}
 #chatTo{max-width:110px;font-size:.8rem}#chatTo.whisper{border-color:#c39bff;color:#c39bff}
 .msg.whisper{border-left:3px dashed #c39bff;background:#c39bff14}
 .toast-act,.toast .act,#toast .act{display:flex;gap:6px;align-items:center}
+
+/* ===== UI refresh: top bar menu, corner messages, zoom, map bar, layers, hover card, controls ===== */
+#topbar .title{max-width:380px}
+.gamemenu-wrap{position:relative}
+.gamemenu{position:absolute;top:calc(100% + 8px);left:0;z-index:70;min-width:250px;display:flex;flex-direction:column;padding:6px;background:var(--panel);border:2px solid var(--p);box-shadow:0 12px 32px rgba(0,0,0,.55);border-radius:var(--r)}
+.gamemenu .gm-item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;text-transform:none;letter-spacing:0;font-size:.95rem;padding:9px 12px;border:1px solid transparent;background:transparent;color:var(--text)}
+.gamemenu .gm-item:hover,.gamemenu .gm-item:focus-visible{border-color:var(--line);background:color-mix(in srgb,var(--p) 12%,transparent)}
+.gamemenu .gm-item.primary{color:var(--p);font-weight:700}
+#gameBtn[aria-expanded=true]{box-shadow:0 0 0 2px var(--t)}
+
+#toast{left:16px;right:auto;bottom:16px;transform:none;align-items:flex-start;max-width:min(420px,calc(100vw - 32px))}
+#toast .tmsg{display:flex;align-items:flex-start;gap:8px;pointer-events:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-left:4px solid var(--green);padding:8px 10px 8px 12px;font-size:.9rem;text-transform:none;letter-spacing:0;box-shadow:0 6px 18px rgba(0,0,0,.45);border-radius:var(--r);animation:tfIn .18s ease-out}
+#toast .tmsg.err{border-color:var(--line);border-left-color:var(--red);color:var(--text);box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#toast .tmsg .ti{font-weight:700;color:var(--green)}#toast .tmsg.err .ti{color:var(--red)}
+#toast .tmsg .tt{flex:1;line-height:1.35}
+#toast .tmsg .tx{border:0;background:transparent;padding:0 2px;font-size:.8rem;color:var(--dim);box-shadow:none}
+#toast .tmsg.out{opacity:0;transform:translateY(6px);transition:all .25s}
+#toast div.toast.act{pointer-events:auto;text-transform:none;background:var(--panel);color:var(--text);border:1px solid var(--line);border-left:4px solid var(--t)}
+@keyframes tfIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#toast .tmsg{animation:none}#toast .tmsg.out{transition:none}#mapfade.go{animation:none!important}}
+
+#zoomctl{gap:0;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 85%,transparent);border-radius:var(--r)}
+#zoomctl button{border:0;min-width:36px;min-height:32px;font-size:1rem;background:transparent}
+#zoomctl #zoomPct{min-width:58px;font-size:.8rem;color:var(--t);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+
+#maphint{flex-direction:column;gap:6px}
+#maphint .hint-btns{display:flex;gap:10px;margin-top:12px;pointer-events:auto;flex-wrap:wrap;justify-content:center}
+.nowrap{white-space:nowrap}
+
+#mapbar{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:12px;padding:8px 12px 8px 8px;background:color-mix(in srgb,var(--bg) 88%,#000 12%);border-bottom:2px solid var(--p);box-shadow:0 6px 18px rgba(0,0,0,.4);height:106px}
+#mapbar.closed{right:auto;height:auto;padding:6px;background:transparent;border:0;box-shadow:none}
+#mapbar .mb-toggle{align-self:flex-start;flex:none}
+#mapbar.closed .mb-toggle{background:color-mix(in srgb,var(--bg) 85%,transparent);border:1px solid var(--line)}
+.mb-list{display:flex;gap:12px;overflow-x:auto;flex:1;min-width:0;padding:10px 2px 2px;align-items:flex-start}
+.mb-card{flex:none;width:124px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:0;border:0;background:transparent;text-transform:none;letter-spacing:0;box-shadow:none;position:relative}
+.mb-card:hover{box-shadow:none;background:transparent}
+.mb-thumb{width:120px;height:60px;background-size:cover;background-position:center;border:1px solid var(--line);position:relative;border-radius:var(--r)}
+.mb-card.viewing .mb-thumb{border:2px solid var(--text)}
+.mb-card.main .mb-thumb{border:2px solid var(--t)}
+.mb-card.drop .mb-thumb{outline:3px dashed var(--t);outline-offset:2px}
+.mb-card:focus-visible{outline:2px solid var(--t);outline-offset:2px}
+.mb-name{font-size:.78rem;color:var(--text);max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mb-card.viewing .mb-name{font-weight:700}
+.mb-ribbon{position:absolute;top:-11px;left:4px;background:var(--t);color:#111;font-size:.68rem;font-weight:700;letter-spacing:.05em;padding:1px 7px;cursor:grab;white-space:nowrap;border-radius:3px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.mb-gear{position:absolute;top:3px;right:3px;padding:0 5px;font-size:.8rem;border:0;background:rgba(0,0,0,.65);color:#fff;opacity:0;transition:opacity .12s}
+.mb-card:hover .mb-gear,.mb-gear:focus-visible{opacity:1}
+.mb-eye{position:absolute;left:3px;bottom:3px;font-size:.66rem;background:rgba(0,0,0,.7);color:#fff;padding:0 5px;border-radius:3px}
+.mb-chips{position:absolute;top:40px;left:4px;display:flex;gap:3px;flex-wrap:wrap;max-width:116px}
+.mb-chip{font-size:.66rem;background:rgba(0,0,0,.78);color:#fff;border:1px solid;padding:0 5px;border-radius:3px;cursor:grab}
+.mb-new .mb-thumb.plus{width:60px;border:1.5px dashed var(--t);display:flex;align-items:center;justify-content:center;font-size:1.6rem;color:var(--t)}
+.mb-new{width:70px}
+.mb-side{flex:none;display:flex;flex-direction:column;gap:6px;align-items:flex-end;max-width:210px;font-size:.75rem;text-align:right;line-height:1.3}
+.mb-pop{display:flex;flex-direction:column;gap:2px;padding:6px;min-width:200px}
+.mb-pop button{text-align:left;text-transform:none;letter-spacing:0;font-size:.9rem;padding:7px 10px}
+
+#layerbar{position:absolute;top:10px;left:10px;z-index:5;display:flex;align-items:center;gap:0;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 88%,transparent);border-radius:var(--r)}
+#stage.has-mapbar #layerbar{top:116px}
+#layerbar .lb-cap{font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:0 8px}
+#layerbar button{border:0;border-left:1px solid var(--line);text-transform:none;letter-spacing:0;padding:5px 10px;min-height:30px}
+#layerbar button.on{background:var(--t);color:#111;font-weight:700}
+#layerbar button.primary{border-left:1px solid var(--line)}
+
+#hovercard{position:absolute;z-index:8;width:260px;pointer-events:none;background:var(--panel);border:1px solid var(--p);border-radius:var(--r);box-shadow:0 10px 28px rgba(0,0,0,.55);padding:10px 12px;font-size:.88rem;color:var(--text);line-height:1.35}
+#hovercard .hc-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#hovercard .hc-top b{font-size:1rem;color:var(--p)}#hovercard .hc-top .dim{font-size:.78rem;white-space:nowrap}
+#hovercard .hc-bar{height:7px;background:color-mix(in srgb,var(--text) 15%,transparent);margin:7px 0 4px;border-radius:2px;overflow:hidden}
+#hovercard .hc-bar i{display:block;height:100%}
+#hovercard .hc-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+#hovercard .hc-chip{font-size:.76rem;border:1px solid var(--line);padding:0 6px;border-radius:3px}
+#hovercard .hc-chip.fx{border-color:var(--s)}
+#hovercard .hc-foot{font-size:.72rem;margin-top:6px}
+
+#mapfade{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);pointer-events:none;text-align:center}
+#mapfade div{display:flex;flex-direction:column;gap:6px;color:#fff}
+#mapfade small{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--t)}
+#mapfade b{font-family:var(--display);font-size:2.2rem;letter-spacing:.06em;border-bottom:2px solid var(--t);padding-bottom:6px}
+#mapfade.go{animation:tfFade 1.9s ease forwards}
+@keyframes tfFade{0%{opacity:0}18%{opacity:1}70%{opacity:1}100%{opacity:0}}
+
+.kb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 28px}
+.kb-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dotted var(--line);font-size:.92rem}
+kbd{display:inline-block;min-width:22px;text-align:center;font-family:var(--mono);font-size:.75rem;border:1px solid var(--p);border-bottom-width:3px;padding:1px 6px;margin:0 2px;border-radius:3px;color:var(--p)}
+
+.seg{display:inline-flex;border:1px solid var(--p);border-radius:var(--r);overflow:hidden}
+.seg button{border:0;border-right:1px solid var(--line);border-radius:0;text-transform:none;letter-spacing:0;padding:4px 10px;font-size:.85rem;background:transparent}
+.seg button:last-child{border-right:0}.seg button.on{background:var(--p);color:var(--bg);font-weight:700}
+.ms-rules .row label{width:78px;flex:none}
+
+.dossier .wallets.statrow{flex:1 1 100%;grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}
+.wallets.statrow .wallet{min-width:0}
+.wallets.statrow .wallet:nth-child(2){grid-column:span 2}
+.wallets.statrow .wallet .wv,.wallets.statrow .wallet input.wv{font-size:1.45rem}
+#topbar{position:relative;z-index:20}
+#topbar .status{flex:none;white-space:nowrap}
+#topbar .title{flex:0 1 auto;min-width:150px}
+.gamemenu-wrap,#gameBtn,#announceBtn{flex:none;white-space:nowrap}
+#people{flex:0 3 auto;min-width:0;overflow:hidden;display:flex;gap:4px;mask-image:linear-gradient(90deg,#000 92%,transparent)}
+#people .chip{flex:none}
+.mb-eye{left:auto;right:3px}
+.mb-card:hover .mb-eye{opacity:0}
+.sig .ms{display:inline;width:auto;min-width:38px;grid-template-columns:none;gap:0;padding:0;border:0;max-width:none}
+@media (max-width:760px){#mapbar,#layerbar{display:none!important}}
+/* home: "your name" is one slim row above Join and Host */
+.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:760px){.cards{grid-template-columns:1fr}}
+.cards > .card:first-child{grid-column:1/-1;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-top:12px;padding-bottom:12px}
+.cards > .card:first-child h2{margin:0;flex:none}
+.cards > .card:first-child .col{flex-direction:row;align-items:center;flex:1;gap:16px;flex-wrap:wrap}
+.cards > .card:first-child #myName{flex:1;min-width:200px}
+.wallets.statrow .wallet:nth-child(2) input.wv:first-child{text-align:right}.wallets.statrow .wallet:nth-child(2) input.wv:last-child{text-align:left}
